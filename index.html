@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Nami · Spike FTMS — phase 1</title>
+<title>Nami · Poursuite — moteur v0</title>
 <style>
   :root{
     --nuit:#101D30; --indigo:#213A5C; --panneau:#18293F; --liseret:#2C4565;
     --ecume:#EDE4D3; --ecume-2:#B9AE9A; --teal:#2D6E8E; --teal-vif:#4A9BBF;
-    --ember:#E08A3C; --rouge:#C84B31;
+    --ember:#E08A3C; --rouge:#C84B31; /* rouge : réservé au kraken */
     --mono:ui-monospace,'SF Mono','Cascadia Mono',Menlo,Consolas,monospace;
     --sans:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
   }
@@ -21,7 +21,7 @@
   .puce{font-size:12px;padding:3px 10px;border:1px solid var(--liseret);border-radius:99px;color:var(--ecume-2);font-family:var(--mono)}
   .puce.ok{border-color:var(--teal);color:var(--teal-vif)}
   .puce.rec{border-color:var(--ember);color:var(--ember)}
-  .puce.err{border-color:var(--rouge);color:var(--rouge)}
+  .puce.err{border-color:var(--ember);color:var(--ember)}
 
   .barre{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
   button{font:600 13px var(--sans);color:var(--ecume);background:var(--indigo);
@@ -36,7 +36,7 @@
     border:1px solid var(--liseret);border-radius:6px;padding:6px}
   input[type=range]{accent-color:var(--teal)}
 
-  #banniere{display:none;background:var(--rouge);color:var(--ecume);border-radius:8px;
+  #banniere{display:none;background:var(--ember);color:var(--nuit);border-radius:8px;
     padding:10px 14px;margin-bottom:14px;font-size:13px;line-height:1.5}
 
   .tuiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:8px}
@@ -61,24 +61,31 @@
 
   .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:6px 16px;font:13px var(--mono)}
   .stats div span{color:var(--ecume-2);display:block;font-size:10px;letter-spacing:.1em;text-transform:uppercase;font-family:var(--sans)}
-  .stats .alerte{color:var(--rouge)}
+  .stats .alerte{color:var(--ember)}
 
   #journal,#trames{font:11.5px/1.6 var(--mono);max-height:230px;overflow-y:auto;white-space:pre-wrap;word-break:break-all;color:var(--ecume-2)}
   #trames .hex{color:var(--teal-vif)}
   #trames .champ{color:var(--ecume)}
   #trames .warn{color:var(--ember)}
-  #journal .err{color:var(--rouge)} #journal .ok{color:var(--teal-vif)}
+  #journal .err{color:var(--ember)} #journal .ok{color:var(--teal-vif)}
 
   details.aide{margin-top:18px;color:var(--ecume-2);font-size:13px;line-height:1.6}
   details.aide summary{cursor:pointer;color:var(--ecume)}
   details.aide code{font-family:var(--mono);color:var(--teal-vif)}
+  /* Jeu : jauge analogique (décision 1.1) */
+  #jeu{background:var(--panneau);border:1px solid var(--liseret);border-radius:10px;padding:12px 14px;margin-bottom:14px}
+  #jeu h2{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--ecume-2);margin-bottom:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  #jeu h2 .phase{color:var(--ecume);letter-spacing:.08em}
+  #jauge{width:100%;height:auto;aspect-ratio:1200/300;display:block;border-radius:8px;background:var(--nuit)}
+  #jeuDebug{font:12px var(--mono);color:var(--ecume-2);margin-top:8px;display:flex;gap:6px 18px;flex-wrap:wrap}
+  #jeuDebug b{color:var(--ecume);font-weight:600}
   @media (prefers-reduced-motion: reduce){ #coupPulse{transition:none} }
 </style>
 </head>
 <body>
 
 <header>
-  <h1><span class="kanji">波</span>NAMI<small>Spike FTMS · phase 1</small></h1>
+  <h1><span class="kanji">波</span>NAMI<small>Poursuite · moteur v0</small></h1>
   <span class="puce" id="puceFtms">rameur : déconnecté</span>
   <span class="puce" id="puceHr">FC : —</span>
   <span class="puce" id="puceRec">repos</span>
@@ -107,6 +114,14 @@
   <label class="ctl">Split cible <input type="range" id="simSplit" min="95" max="180" value="125"> <b id="simSplitVal">2:05</b></label>
   <label class="ctl">Irrégularité <input type="range" id="simBruit" min="0" max="20" value="4"> <b id="simBruitVal">±4 s</b></label>
 </div>
+
+<section id="jeu">
+  <h2>La Poursuite <span class="phase" id="jeuPhase">attente</span>
+    <button class="principal" id="btnPartie">▶ Démarrer la partie</button>
+    <button id="btnRetry" disabled>↻ Retry</button></h2>
+  <canvas id="jauge" width="1200" height="300"></canvas>
+  <div id="jeuDebug"></div>
+</section>
 
 <div class="tuiles">
   <div class="tuile accent"><div class="lbl">Split instantané</div><div class="val" id="vSplit">—</div><div id="coupPulse"></div></div>
@@ -158,69 +173,10 @@
   <p>Le format d'enregistrement (<code>nami-session-v1</code>) inclut les trames brutes (hex), le décodé, et un flux <code>derived</code> avec vitesse et position du bateau dans le temps — l'infra du futur ghost (Bloc 6).</p>
 </details>
 
-<script>
-'use strict';
-/* ===================== Constantes BLE =====================
-   UUID en forme 128 bits canonique : Chrome accepte aussi les formes
-   courtes (0x1826), mais Bluefy (iPad) rejette ces dernières. */
-const UUID16 = n => `0000${n.toString(16).padStart(4,'0')}-0000-1000-8000-00805f9b34fb`;
-const SVC_FTMS = UUID16(0x1826), CHR_ROWER = UUID16(0x2ad1);
-const SVC_HR = UUID16(0x180d), CHR_HRM = UUID16(0x2a37);
-
-/* ===================== Décodage FTMS Rower Data (0x2AD1) =====================
-   Spec FTMS v1.0 §4.8. Piège : bit 0 « More Data » en logique inversée
-   (bit0 = 0 → Stroke Rate + Stroke Count PRÉSENTS). */
-function parseRowerData(dv){
-  if (dv.byteLength < 2) return { error:'frame_too_short', byteLength:dv.byteLength };
-  const flags = dv.getUint16(0,true); let o = 2; const d = {};
-  try {
-    if (!(flags & 0x0001)) { d.strokeRate = dv.getUint8(o)/2; o+=1;
-                             d.strokeCount = dv.getUint16(o,true); o+=2; }
-    if (flags & 0x0002){ d.avgStrokeRate = dv.getUint8(o)/2; o+=1; }
-    if (flags & 0x0004){ d.totalDistance = dv.getUint8(o)|(dv.getUint8(o+1)<<8)|(dv.getUint8(o+2)<<16); o+=3; }
-    if (flags & 0x0008){ d.instPace = dv.getUint16(o,true); o+=2; }   // s / 500 m
-    if (flags & 0x0010){ d.avgPace  = dv.getUint16(o,true); o+=2; }
-    if (flags & 0x0020){ d.instPower = dv.getInt16(o,true); o+=2; }
-    if (flags & 0x0040){ d.avgPower  = dv.getInt16(o,true); o+=2; }
-    if (flags & 0x0080){ d.resistance = dv.getInt16(o,true); o+=2; }
-    if (flags & 0x0100){ d.totalEnergy = dv.getUint16(o,true);
-                         d.energyPerHour = dv.getUint16(o+2,true);
-                         d.energyPerMin = dv.getUint8(o+4); o+=5; }
-    if (flags & 0x0200){ d.heartRate = dv.getUint8(o); o+=1; }
-    if (flags & 0x0400){ d.met = dv.getUint8(o)/10; o+=1; }
-    if (flags & 0x0800){ d.elapsedTime = dv.getUint16(o,true); o+=2; }
-    if (flags & 0x1000){ d.remainingTime = dv.getUint16(o,true); o+=2; }
-  } catch(e){
-    return { flags, fields:d, bytesRead:o, byteLength:dv.byteLength, truncated:true, lengthMismatch:true };
-  }
-  return { flags, fields:d, bytesRead:o, byteLength:dv.byteLength, lengthMismatch:o!==dv.byteLength };
-}
-
-/* Encodeur — utilisé par le simulateur (les trames simulées repassent
-   par le décodeur réel : test aller-retour permanent). */
-function encodeRowerData(f){
-  const buf = new ArrayBuffer(30), dv = new DataView(buf); let flags=0,o=2;
-  if (f.strokeRate!==undefined){ dv.setUint8(o,Math.round(f.strokeRate*2)); o+=1;
-                                 dv.setUint16(o,f.strokeCount&0xFFFF,true); o+=2; }
-  else flags|=0x0001;
-  if (f.totalDistance!==undefined){ flags|=0x0004;
-    dv.setUint8(o,f.totalDistance&0xFF); dv.setUint8(o+1,(f.totalDistance>>8)&0xFF);
-    dv.setUint8(o+2,(f.totalDistance>>16)&0xFF); o+=3; }
-  if (f.instPace!==undefined){ flags|=0x0008; dv.setUint16(o,f.instPace,true); o+=2; }
-  if (f.instPower!==undefined){ flags|=0x0020; dv.setInt16(o,f.instPower,true); o+=2; }
-  if (f.elapsedTime!==undefined){ flags|=0x0800; dv.setUint16(o,f.elapsedTime,true); o+=2; }
-  dv.setUint16(0,flags,true);
-  return new DataView(buf.slice(0,o));
-}
-
-/* Heart Rate Measurement (0x2A37) */
-function parseHeartRate(dv){
-  const flags = dv.getUint8(0); let o=1; const d={};
-  d.bpm = (flags&0x01) ? dv.getUint16(o,true) : dv.getUint8(o); o += (flags&0x01)?2:1;
-  if (flags&0x08){ d.energy = dv.getUint16(o,true); o+=2; }
-  if (flags&0x10){ d.rr=[]; while(o+1<dv.byteLength){ d.rr.push(Math.round(dv.getUint16(o,true)/1.024)); o+=2; } } // ms
-  return d;
-}
+<script type="module">
+/* Décodeur FTMS et moteur de jeu : modules purs partagés avec les tests de replay. */
+import { SVC_FTMS, CHR_ROWER, SVC_HR, CHR_HRM, parseRowerData, encodeRowerData, parseHeartRate, hex } from './src/ftms.js';
+import { creerMoteur, PRM, PROGRAMME } from './src/moteur.js';
 
 /* ===================== État & utilitaires ===================== */
 const $ = id => document.getElementById(id);
@@ -241,7 +197,6 @@ const fmtTemps = s => s==null ? '—'
   : `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
 const horodate = () => new Date().toLocaleTimeString('fr-FR');
 const tRel = () => Math.round(performance.now() - etat.t0);
-const hex = dv => { let a=[]; for(let i=0;i<dv.byteLength;i++) a.push(dv.getUint8(i).toString(16).padStart(2,'0')); return a.join(' '); };
 
 function journal(msg, cls=''){
   const el=$('journal');
@@ -315,6 +270,7 @@ function pipelineRameur(tMs, dv){
              cv:etat.cv!=null?+etat.cv.toFixed(2):null, coup } });
   }
 
+  if (!r.error) moteur.trame(f);              // le moteur suit l'entrée en continu
   majTuiles(f); majStats(); majTrames(dv,r,f);
   etat.histo.push({ t:tMs, inst:paceValide?f.instPace:null, lisse:etat.splitLisse, coup });
   while (etat.histo.length && tMs-etat.histo[0].t>120000) etat.histo.shift();
@@ -595,6 +551,152 @@ function basculerSim(){
     pipelineRameur(tRel(), dv);
   }, 200);  // 5 Hz, plausible pour du FTMS
 }
+
+/* ===================== Jeu : moteur v0 + jauge analogique =====================
+   Le moteur (src/moteur.js) est pur : il reçoit les trames décodées et des
+   pas d'horloge de 100 ms. Ici, l'hôte navigateur lui fournit son horloge
+   (accélérée pendant un replay ×N) et dessine la jauge de la décision 1.1 :
+   kraken vectoriel qui se rapproche de la barque, voile ember depuis la gauche,
+   flèche gagner/perdre, ligne de progression du programme. Zéro chiffre de PV. */
+const moteur = creerMoteur({ onEvenement: surEvenementJeu });
+const PAS = 1 / PRM.tickHz;
+let horlogeDerniere = performance.now(), horlogeReste = 0;
+setInterval(()=>{
+  const maintenant = performance.now();
+  const facteur = etat.replayEnCours ? parseInt($('vitesseReplay').value,10) : 1;
+  horlogeReste += Math.min(1, (maintenant - horlogeDerniere)/1000) * facteur;
+  horlogeDerniere = maintenant;
+  while (horlogeReste >= PAS){ moteur.tick(PAS); horlogeReste -= PAS; }   // pas fixe 10 Hz
+}, 1000/PRM.tickHz);
+
+const NOMS_PHASE = { attente:'attente', echauffement:'échauffement · calibration', round:'poursuite',
+  derniereChance:'dernière chance', coda:'coda', echec:'échec', capture:'capture', annule:'run annulée' };
+function surEvenementJeu(e){
+  if (e.type === 'coup') return;
+  if (etat.enregistrement) etat.enregistrement.events.push({ t:tRel(), src:'jeu', data:e });
+  const msg = {
+    debut:'Partie démarrée : échauffement 90 s (calibration de la VR)',
+    calibration:`VR calibrée : ${fmtSplit(e.vr)}/500 m sur ${e.coups} coups`,
+    apparition:'Le kraken apparaît : la poursuite commence',
+    segment:`${e.nom} · seuil ${Math.round(e.pct*100)} % VR`,
+    telegraphie:`Le kraken se cabre… ${e.vers} dans 5 s`,
+    derniereChance:'Dernière chance : regagne 2 m en 4 s',
+    repit:'Sorti de la dernière chance',
+    echec:`Échec (${e.segment}) — Retry pour repartir à l'Effort 1`,
+    victoire:`Programme complété ! Matelas ${Math.round(e.matelas)} m`,
+    coda:'Coda : le kraken entre en furie',
+    capture:`Capture après ${Math.round(e.tCoda)} s de coda · score ${Math.round(e.score)}`,
+    annule:`Run annulée : ${e.coups} coups valides pendant la calibration (8 minimum)`,
+    retry:'Retry : VR conservée, retour à l\'Effort 1',
+  }[e.type];
+  if (msg) journal('Jeu · '+msg, e.type==='echec'||e.type==='annule'?'err':'ok');
+}
+
+let ecartAffiche = null;
+function dessineJauge(ts){
+  const c=$('jauge'), ctx=c.getContext('2d'), W=c.width, H=c.height;
+  const j = moteur.etat();
+  $('jeuPhase').textContent = NOMS_PHASE[j.phase] + (j.segment ? ' · '+j.segment.nom : '');
+  $('btnRetry').disabled = !(j.phase==='echec' || j.phase==='capture') || j.vr==null;
+  $('btnPartie').textContent = j.phase==='attente' ? '▶ Démarrer la partie' : '■ Nouvelle partie';
+
+  const s = ts/1000;
+  const horizon = 150, barqueX = W*0.72, flot = 205, gauche = 40;
+  // eau et ciel (aplats sobres, sans rouge)
+  ctx.fillStyle='#101D30'; ctx.fillRect(0,0,W,H);
+  ctx.fillStyle='#18293F'; ctx.fillRect(0,horizon,W,H-horizon);
+  ctx.strokeStyle='#2D6E8E'; ctx.lineWidth=2;
+  for (let k=0;k<3;k++){ ctx.beginPath();
+    for (let x=0;x<=W;x+=20){ const y=flot+18+k*26+Math.sin(x/60+s*(1.2+k*.3))*3; x?ctx.lineTo(x,y):ctx.moveTo(x,y); }
+    ctx.stroke(); }
+
+  // ligne de progression du programme (en haut)
+  const xP = p => gauche + p*(W-2*gauche);
+  ctx.fillStyle='#2C4565'; ctx.fillRect(gauche,18,W-2*gauche,4);
+  let acc = PRM.echauffement; const total = PRM.echauffement + PROGRAMME.reduce((a,x)=>a+x.duree,0);
+  for (const seg of PROGRAMME){
+    if (seg.type==='effort'){ ctx.fillStyle='#2D6E8E'; ctx.fillRect(xP(acc/total),18,xP((acc+seg.duree)/total)-xP(acc/total),4); }
+    acc += seg.duree;
+  }
+  ctx.fillStyle='#EDE4D3'; ctx.fillRect(xP(0),15,Math.max(0,xP(j.progression)-xP(0)),2);
+  ctx.beginPath(); ctx.arc(xP(Math.min(1,j.progression)),20,6,0,7); ctx.fill();
+
+  // voile ember envahissant depuis la gauche (proximité)
+  if (j.ecart!=null){
+    const prox = j.proximite, larg = W*(0.08+0.55*prox);
+    const g = ctx.createLinearGradient(0,0,larg,0);
+    g.addColorStop(0,`rgba(224,138,60,${0.15+0.5*prox})`); g.addColorStop(1,'rgba(224,138,60,0)');
+    ctx.fillStyle=g; ctx.fillRect(0,0,larg,H);
+  }
+
+  // kraken vectoriel (le seul élément rouge) : position = écart, fenêtre visible 30 m
+  if (j.ecart!=null){
+    const cible = j.ecart; ecartAffiche = ecartAffiche==null ? cible : ecartAffiche + (cible-ecartAffiche)*0.25;
+    const portee = barqueX - 60 - gauche;
+    const kx = barqueX - 60 - Math.min(ecartAffiche/PRM.fenetreVisible, 1.15)*portee;
+    const furie = j.phase==='coda' || j.phase==='capture';
+    const souffle = Math.sin(s*2*Math.PI*0.2)*3;
+    ctx.save(); ctx.translate(kx, flot+souffle);
+    ctx.fillStyle = '#C84B31';
+    // tentacules (onde qui voyage)
+    for (let b=0;b<(furie?4:2);b++){
+      ctx.strokeStyle='#C84B31'; ctx.lineWidth=9-b; ctx.lineCap='round'; ctx.beginPath();
+      for (let k=0;k<=12;k++){ const u=k/12;
+        const x = 20 + b*14 + u*(50+b*10), y = -u*(70+b*12) + Math.sin(u*2.4*Math.PI - s*2*Math.PI*0.15*(furie?4:1) + b*1.7)*u*14;
+        k?ctx.lineTo(x,y):ctx.moveTo(x,y); }
+      ctx.stroke(); }
+    ctx.beginPath(); ctx.ellipse(0,-34,42,48,0,Math.PI,0); ctx.lineTo(42,8); ctx.lineTo(-42,8); ctx.fill();
+    // œil : pouls ember piloté par la proximité (cadence 0,4 → 2,5 Hz, éclat 0,15 → 0,90)
+    const hz = 0.4 + 2.1*j.proximite, eclat = 0.15 + 0.75*j.proximite;
+    ctx.fillStyle='#EDE4D3'; ctx.beginPath(); ctx.arc(16,-44,7,0,7); ctx.fill();
+    ctx.fillStyle=`rgba(224,138,60,${eclat*(0.5+0.5*Math.sin(s*2*Math.PI*hz))})`; ctx.beginPath(); ctx.arc(16,-44,10,0,7); ctx.fill();
+    ctx.fillStyle='#101D30'; ctx.beginPath(); ctx.arc(18,-44,3,0,7); ctx.fill();
+    ctx.restore();
+  }
+
+  // barque (vectoriel provisoire) à 72 %
+  ctx.save(); ctx.translate(barqueX, flot + Math.sin(s*1.3)*2);
+  ctx.fillStyle='#EDE4D3';
+  ctx.beginPath(); ctx.moveTo(-60,0); ctx.lineTo(62,0); ctx.lineTo(44,16); ctx.lineTo(-46,16); ctx.closePath(); ctx.fill();
+  ctx.fillStyle='#213A5C'; ctx.fillRect(-8,-26,14,26); ctx.beginPath(); ctx.arc(-1,-33,8,0,7); ctx.fill();
+  ctx.restore();
+
+  // flèche gagner (teal, vers la droite) / perdre (ember, vers la gauche)
+  if (j.seuil!=null && Math.abs(j.tendance)>0.03){
+    const gagne = j.tendance>0, k = Math.min(1, Math.abs(j.tendance)/0.6);
+    ctx.save(); ctx.translate(barqueX, flot-70); ctx.scale(gagne?1:-1,1);
+    ctx.fillStyle = gagne ? '#4A9BBF' : '#E08A3C'; ctx.globalAlpha = 0.45+0.55*k;
+    ctx.beginPath(); ctx.moveTo(-22,-6); ctx.lineTo(8,-6); ctx.lineTo(8,-14); ctx.lineTo(26,0); ctx.lineTo(8,14); ctx.lineTo(8,6); ctx.lineTo(-22,6); ctx.fill();
+    ctx.restore();
+  }
+
+  // bandeaux (placeholders des futurs signaux audio/visuels)
+  let bandeau = null, couleur = '#EDE4D3';
+  if (j.phase==='attente') bandeau = 'Connecte le rameur (ou lance un replay), puis « Démarrer la partie »';
+  else if (j.phase==='echauffement') bandeau = `Échauffement : rame à ton allure confortable · ${Math.ceil(PRM.echauffement - j.tPhase)} s`;
+  else if (j.telegraphie) { bandeau = 'Le kraken se cabre…'; couleur = '#E08A3C'; }
+  else if (j.phase==='derniereChance') { bandeau = 'DERNIÈRE CHANCE'; couleur = '#E08A3C'; }
+  else if (j.phase==='coda') bandeau = 'Coda : tiens le plus longtemps possible';
+  else if (j.phase==='echec') { bandeau = 'Le kraken t\'a rattrapé · Retry'; couleur = '#E08A3C'; }
+  else if (j.phase==='capture') bandeau = `Programme complété · capture après ${Math.round(j.tCoda)} s · score ${Math.round(j.score)}`;
+  else if (j.phase==='annule') { bandeau = 'Run annulée : pas assez de coups pendant l\'échauffement'; couleur = '#E08A3C'; }
+  if (bandeau){ ctx.font='600 26px system-ui,sans-serif'; ctx.textAlign='center'; ctx.fillStyle=couleur; ctx.fillText(bandeau, W/2, 70); ctx.textAlign='left'; }
+
+  // ligne de debug (outil de banc, hors HUD de jeu)
+  const f1 = x => x==null ? '—' : x.toFixed(1);
+  $('jeuDebug').innerHTML = [
+    ['VR', j.vr?fmtSplit(j.vr):'—'], ['calib', j.coupsCalibration+' coups'],
+    ['écart', j.ecart==null?'—':f1(j.ecart)+' m'], ['v', j.vitesse.toFixed(2)+' m/s'],
+    ['seuil', j.seuil==null?'—':j.seuil.toFixed(2)+' m/s'], ['glisse', j.glisse.toFixed(3)],
+    ['CV', j.cv==null?'—':f1(j.cv)+' %'], ['régularité', j.regularite.toFixed(2)],
+    ['matelas coda', j.matelasCoda==null?'—':f1(j.matelasCoda)+' m'], ['t coda', f1(j.tCoda)+' s'],
+  ].map(([k,v])=>`<span>${k} <b>${v}</b></span>`).join('');
+  requestAnimationFrame(dessineJauge);
+}
+requestAnimationFrame(dessineJauge);
+
+$('btnPartie').onclick = ()=>{ ecartAffiche = null; moteur.demarrer(); garderEcranAllume(); };
+$('btnRetry').onclick = ()=>{ ecartAffiche = null; moteur.retry(); };
 
 /* ===================== Câblage UI ===================== */
 $('btnFtms').onclick = connecterFtms;

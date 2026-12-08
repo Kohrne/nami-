@@ -1,0 +1,9 @@
+{
+  "name": "nami",
+  "private": true,
+  "type": "module",
+  "description": "Nami — jeu sur rameur connecté (FTMS)",
+  "scripts": {
+    "test": "node --test tests/*.test.js"
+  }
+}
