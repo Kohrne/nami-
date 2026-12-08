@@ -306,5 +306,9 @@ export function creerMoteur({ prm = PRM, programme = PROGRAMME, onEvenement = nu
     };
   }
 
-  return { demarrer, retry, trame, tick, etat, evenements: () => evts.slice(), prm: P };
+  // Nouvelle source de trames (replay relancé, simulateur) : le compteur de coups
+  // repart d'ailleurs, il ne faut pas compter la différence comme un coup.
+  function oublierCompteur() { s.dernierCount = null; }
+
+  return { demarrer, retry, trame, tick, etat, oublierCompteur, evenements: () => evts.slice(), prm: P };
 }

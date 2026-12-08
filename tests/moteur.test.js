@@ -111,3 +111,17 @@ test('module pur : aucune dépendance au DOM ni à l\'horloge système', () => {
   const m = creerMoteur(); m.demarrer(); m.tick(0.1);
   assert.equal(m.etat().phase, 'echauffement');
 });
+
+test('oublierCompteur : une nouvelle source de trames ne crée pas de faux coup', () => {
+  const m = creerMoteur(); m.demarrer();
+  m.trame({ strokeCount: 500, instPace: 150, strokeRate: 24 });
+  m.oublierCompteur();
+  m.trame({ strokeCount: 3, instPace: 150, strokeRate: 24 });
+  m.trame({ strokeCount: 900, instPace: 150, strokeRate: 24 }); // seul coup compté
+  assert.equal(m.etat().nbCoups, 1);
+});
+
+test('sons : 8 sons produits (la nappe est différée), module chargeable sans Web Audio', async () => {
+  const { SONS } = await import('../src/sons.js');
+  assert.deepEqual(Object.keys(SONS).sort(), ['alarme', 'apparition', 'coda', 'coeur', 'contact', 'cri', 'repit', 'tick']);
+});

@@ -11,6 +11,7 @@ Ce dépôt est la référence pour le code et les paramètres. La conception (`N
 | `index.html` | Console de banc : connexion BLE (rameur + ceinture FC), décodage, caractérisation du flux, enregistrement / replay `nami-session-v1`, simulateur, **partie jouable** (moteur v0 + jauge analogique vectorielle). |
 | `src/ftms.js` | Décodeur / encodeur FTMS Rower Data et Heart Rate, purs. |
 | `src/moteur.js` | Moteur de la Poursuite v0 : objet `PRM`, programme HIIT, machine à états `attente → échauffement → rounds ⇄ dernière chance → coda → capture`, branches `échec` et `annule`, `retry`. Module pur, sans DOM ni horloge système. |
+| `src/sons.js` | Maquettes sonores des 8 sons du §9 en synthèse Web Audio (la nappe est différée), mixeur branché sur les événements du moteur : tick à chaque coup, cœur piloté par la proximité (tempo) et la tendance (filtre), en phase avec le pouls de l'œil. |
 | `src/harnais.js` | Replay d'une session dans le moteur en temps virtuel (10 Hz) et sessions synthétiques. |
 | `tests/` | Tests de non-régression sur la session de référence du 12/06/2026 (`node --test`). |
 

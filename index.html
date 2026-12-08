@@ -121,6 +121,25 @@
     <button id="btnRetry" disabled>↻ Retry</button></h2>
   <canvas id="jauge" width="1200" height="300"></canvas>
   <div id="jeuDebug"></div>
+  <div class="barre" style="margin:10px 0 0">
+    <label class="ctl"><input type="checkbox" id="sonsActifs" checked> Sons</label>
+    <label class="ctl">Volume <input type="range" id="volume" min="0" max="1" step="0.05" value="0.8"></label>
+  </div>
+  <details id="banc" class="aide" style="margin-top:8px">
+    <summary>Banc d'écoute des sons (maquettes de synthèse, §9)</summary>
+    <p>Sons générés en Web Audio, sans fichier. Le cœur et le tick sont les signaux vitaux : règle-les ici, puis vérifie sur le rameur que proximité (cœur), tendance (chaleur) et cadence (tick) se distinguent en même temps.</p>
+    <div class="barre">
+      <button id="btnTick">3 · Tick</button>
+      <label class="ctl"><input type="checkbox" id="tickAuto"> tick auto à <input type="range" id="tickSpm" min="16" max="36" value="24"> <b id="tickSpmVal">24</b> coups/min</label>
+    </div>
+    <div class="barre">
+      <label class="ctl"><input type="checkbox" id="coeurBanc"> 1 · Cœur</label>
+      <label class="ctl">proximité <input type="range" id="coeurProx" min="0" max="1" step="0.01" value="0.8"> <b id="coeurProxVal">0.80</b></label>
+      <label class="ctl">tendance <input type="range" id="coeurTend" min="-1" max="1" step="1" value="1"> <b id="coeurTendVal">gagne (chaud)</b></label>
+    </div>
+    <div class="barre" id="bancSons"></div>
+    <p>2 · Nappe (shō) : optionnelle et différée, non produite. Slot « eau » : vide, c'est le rameur.</p>
+  </details>
 </section>
 
 <div class="tuiles">
@@ -177,6 +196,7 @@
 /* Décodeur FTMS et moteur de jeu : modules purs partagés avec les tests de replay. */
 import { SVC_FTMS, CHR_ROWER, SVC_HR, CHR_HRM, parseRowerData, encodeRowerData, parseHeartRate, hex } from './src/ftms.js';
 import { creerMoteur, PRM, PROGRAMME } from './src/moteur.js';
+import { creerMixeur, SONS, REGLAGES_SONS } from './src/sons.js';
 
 /* ===================== État & utilitaires ===================== */
 const $ = id => document.getElementById(id);
@@ -240,7 +260,13 @@ function pipelineRameur(tMs, dv){
   }
 
   // au coup : alimente la fenêtre de lissage
-  if (coup && paceValide){
+  // §2 : reset de la fenêtre après > 5 s sans coup (sinon pics au redémarrage),
+  // filtre de plausibilité 60–600 s/500 m avant lissage.
+  if (coup){
+    if (etat.tDernierCoup!=null && tMs-etat.tDernierCoup > PRM.resetLissageApres*1000) etat.splits = [];
+    etat.tDernierCoup = tMs;
+  }
+  if (coup && paceValide && f.instPace>=PRM.splitMin && f.instPace<=PRM.splitMax){
     const N = parseInt($('fenetreLissage').value,10);
     etat.splits.push(f.instPace);
     while (etat.splits.length > N) etat.splits.shift();
@@ -499,7 +525,8 @@ function rejouer(){
   if (!sessionChargee || etat.replayEnCours) return;
   const x = parseInt($('vitesseReplay').value,10);
   etat.replayEnCours = true; etat.position = 0; etat.splits = []; etat.splitLisse = null;
-  etat.dernierCount = null; etat.tDerniereTrame = null;
+  etat.dernierCount = null; etat.tDerniereTrame = null; etat.tDernierCoup = null;
+  moteur.oublierCompteur();
   $('btnReplay').textContent='⏹ Stop'; journal(`Replay ×${x} démarré`,'ok');
   const evts = sessionChargee.events.filter(e=>e.src==='ftms'||e.src==='hr');
   const tBase = evts.length?evts[0].t:0, tDebut = performance.now();
@@ -529,6 +556,7 @@ function basculerSim(){
     journal('Simulateur arrêté','ok'); return;
   }
   etat.simEnCours=true; sim={ count:0, dist:0, t0:performance.now(), phase:0 };
+  moteur.oublierCompteur(); etat.dernierCount = null;
   $('btnSim').textContent='⏹ Stop simulateur'; $('barreSim').style.display='flex';
   journal('Simulateur démarré (trames encodées FTMS → décodeur réel)','ok');
   let dernierCoupT = performance.now(), splitCourant = parseInt($('simSplit').value,10);
@@ -558,6 +586,7 @@ function basculerSim(){
    (accélérée pendant un replay ×N) et dessine la jauge de la décision 1.1 :
    kraken vectoriel qui se rapproche de la barque, voile ember depuis la gauche,
    flèche gagner/perdre, ligne de progression du programme. Zéro chiffre de PV. */
+const sons = creerMixeur();
 const moteur = creerMoteur({ onEvenement: surEvenementJeu });
 const PAS = 1 / PRM.tickHz;
 let horlogeDerniere = performance.now(), horlogeReste = 0;
@@ -572,6 +601,7 @@ setInterval(()=>{
 const NOMS_PHASE = { attente:'attente', echauffement:'échauffement · calibration', round:'poursuite',
   derniereChance:'dernière chance', coda:'coda', echec:'échec', capture:'capture', annule:'run annulée' };
 function surEvenementJeu(e){
+  sons.surEvenement(e);
   if (e.type === 'coup') return;
   if (etat.enregistrement) etat.enregistrement.events.push({ t:tRel(), src:'jeu', data:e });
   const msg = {
@@ -596,6 +626,7 @@ let ecartAffiche = null;
 function dessineJauge(ts){
   const c=$('jauge'), ctx=c.getContext('2d'), W=c.width, H=c.height;
   const j = moteur.etat();
+  sons.suivre(j);
   $('jeuPhase').textContent = NOMS_PHASE[j.phase] + (j.segment ? ' · '+j.segment.nom : '');
   $('btnRetry').disabled = !(j.phase==='echec' || j.phase==='capture') || j.vr==null;
   $('btnPartie').textContent = j.phase==='attente' ? '▶ Démarrer la partie' : '■ Nouvelle partie';
@@ -647,9 +678,11 @@ function dessineJauge(ts){
       ctx.stroke(); }
     ctx.beginPath(); ctx.ellipse(0,-34,42,48,0,Math.PI,0); ctx.lineTo(42,8); ctx.lineTo(-42,8); ctx.fill();
     // œil : pouls ember piloté par la proximité (cadence 0,4 → 2,5 Hz, éclat 0,15 → 0,90)
-    const hz = 0.4 + 2.1*j.proximite, eclat = 0.15 + 0.75*j.proximite;
+    // Jumeau visuel du cœur : même proximité, et en phase avec ses battements quand le son tourne.
+    const hz = 0.4 + 2.1*j.proximite, eclat = 0.15 + 0.75*j.proximite, ph = sons.phaseCoeur();
+    const pouls = ph==null ? 0.5+0.5*Math.sin(s*2*Math.PI*hz) : Math.exp(-4*ph);
     ctx.fillStyle='#EDE4D3'; ctx.beginPath(); ctx.arc(16,-44,7,0,7); ctx.fill();
-    ctx.fillStyle=`rgba(224,138,60,${eclat*(0.5+0.5*Math.sin(s*2*Math.PI*hz))})`; ctx.beginPath(); ctx.arc(16,-44,10,0,7); ctx.fill();
+    ctx.fillStyle=`rgba(224,138,60,${eclat*pouls})`; ctx.beginPath(); ctx.arc(16,-44,10,0,7); ctx.fill();
     ctx.fillStyle='#101D30'; ctx.beginPath(); ctx.arc(18,-44,3,0,7); ctx.fill();
     ctx.restore();
   }
@@ -695,8 +728,38 @@ function dessineJauge(ts){
 }
 requestAnimationFrame(dessineJauge);
 
-$('btnPartie').onclick = ()=>{ ecartAffiche = null; moteur.demarrer(); garderEcranAllume(); };
-$('btnRetry').onclick = ()=>{ ecartAffiche = null; moteur.retry(); };
+$('btnPartie').onclick = ()=>{ sons.deverrouiller(); ecartAffiche = null; moteur.demarrer(); garderEcranAllume(); };
+$('btnRetry').onclick = ()=>{ sons.deverrouiller(); ecartAffiche = null; moteur.retry(); };
+// iOS : le son ne peut démarrer qu'après un geste de l'utilisateur.
+document.addEventListener('pointerdown', ()=>sons.deverrouiller(), { once:true });
+
+/* ===================== Banc d'écoute =====================
+   Chaque son à la demande, le cœur piloté à la main (proximité, tendance),
+   le tick à une cadence choisie. Le banc prend la main sur le cœur tant qu'il est ouvert. */
+const NOMS_SONS = { apparition:'4 · Apparition', cri:'5 · Cri (palier)', alarme:'6 · Dernière chance',
+  repit:'7 · Répit', coda:'8 · Entrée coda', contact:'9 · Contact' };
+$('bancSons').innerHTML = Object.entries(NOMS_SONS).map(([k,v])=>`<button data-son="${k}">${v}</button>`).join('');
+$('bancSons').onclick = e=>{ const k=e.target.dataset.son; if (k){ sons.deverrouiller(); sons.jouer(k); } };
+$('btnTick').onclick = ()=>{ sons.deverrouiller(); sons.jouer('tick'); };
+let tickBanc = null;
+$('tickAuto').onchange = e=>{
+  clearInterval(tickBanc); tickBanc = null;
+  if (e.target.checked){ sons.deverrouiller();
+    const lance = ()=>{ clearInterval(tickBanc); tickBanc = setInterval(()=>sons.jouer('tick'), 60000/+$('tickSpm').value); };
+    lance(); $('tickSpm').oninput = ()=>{ $('tickSpmVal').textContent=$('tickSpm').value; lance(); }; }
+};
+$('tickSpm').oninput = ()=>$('tickSpmVal').textContent=$('tickSpm').value;
+const majCoeurBanc = ()=>{
+  $('coeurProxVal').textContent = (+$('coeurProx').value).toFixed(2);
+  $('coeurTendVal').textContent = +$('coeurTend').value>=0 ? 'gagne (chaud)' : 'perd (voilé)';
+  if ($('coeurBanc').checked){ sons.deverrouiller(); sons.forcer(+$('coeurProx').value, +$('coeurTend').value); }
+  else sons.forcer(null);
+};
+['coeurProx','coeurTend','coeurBanc'].forEach(id=>$(id).oninput = majCoeurBanc);
+$('coeurBanc').onchange = majCoeurBanc;
+$('volume').oninput = e=>sons.reglerVolume(+e.target.value);
+$('sonsActifs').onchange = e=>sons.activer(e.target.checked);
+
 
 /* ===================== Câblage UI ===================== */
 $('btnFtms').onclick = connecterFtms;
