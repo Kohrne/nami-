@@ -26,3 +26,7 @@ Ce dépôt est la référence pour le code et les paramètres. La conception (`N
 3. Après un échec ou une capture, « Retry » garde la VR et repart à l'Effort 1.
 
 Le replay accéléré accélère aussi l'horloge du jeu.
+
+## Version autonome (sans serveur)
+
+`npm run autonome` produit `dist/nami.html`, la console en un seul fichier (modules inlinés). Elle s'ouvre directement dans Chrome ou Edge (double-clic) et peut être déposée telle quelle sur n'importe quel hébergement HTTPS pour Bluefy.
