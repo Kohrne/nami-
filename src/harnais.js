@@ -55,3 +55,66 @@ export function sessionSynthetique({ duree, split, spm = 24, hz = 5, graine = 1,
   }
   return { format: 'nami-session-v1', startedAt: 'synthetique', device: { ftms: 'synthetique' }, events };
 }
+
+/* ---------- Le Chef de nage (rythme) ---------- */
+import { creerRythme } from './rythme.js';
+
+/* Replay au temps exact de réception : l'horloge avance par pas ≤ 100 ms
+   jusqu'à l'instant de chaque trame, puis la trame est livrée. Le jugement
+   d'un coup n'est donc pas quantifié par le pas de la boucle. */
+export function rejouerRythme(session, { prm, partition, tickMs = 100, demarrerA = 0 } = {}) {
+  const trames = session.events.filter(e => e.src === 'ftms');
+  const r = creerRythme({ prm, partition });
+  if (!trames.length) return { rythme: r, evenements: [] };
+  const t0 = trames[0].t, pas = tickMs / 1000;
+  let t = 0, demarre = false;
+  const dem = demarrerA / 1000;
+  const avancerA = cible => {
+    while (t < cible - 1e-9) {
+      if (!demarre && t >= dem - 1e-9) { r.demarrer(); demarre = true; }
+      let dt = Math.min(pas, cible - t);
+      if (!demarre) dt = Math.min(dt, dem - t);
+      r.tick(dt); t += dt;
+    }
+  };
+  for (const e of trames) {
+    avancerA((e.t - t0) / 1000);
+    if (!demarre && t >= dem - 1e-9) { r.demarrer(); demarre = true; }
+    r.trame(parseRowerData(hexVersDataView(e.raw)).fields || {});
+  }
+  const duree = r.partition.reduce((a, p) => a + p.duree, 0);
+  avancerA(Math.max(t, dem) + duree + 5);
+  return { rythme: r, evenements: r.evenements() };
+}
+
+/* Rameur synthétique qui suit (ou non) un battement imposé.
+   - coups(k) → instant du k-ième coup réel (s) ;
+   - le rameur émet ses trames sur une grille de 195,3 ms (mesure du 12/06) ;
+     la trame qui porte le coup part au premier créneau après le coup + `retardCapteur`,
+     et un créneau sur deux en moyenne est sauté (trou médian mesuré de 390 ms). */
+export function sessionSurBattement({ duree, coups, puissance = () => 60, graine = 7, retardCapteur = 0.05, sautCreneau = 0.5 }) {
+  let x = graine >>> 0;
+  const alea = () => { x = (x * 1664525 + 1013904223) >>> 0; return x / 2 ** 32; };
+  const grille = 0.1953;
+  const tCoups = []; for (let k = 0; ; k++) { const t = coups(k, alea); if (t == null || t > duree) break; tCoups.push(t); }
+  // créneau de livraison de chaque coup
+  const livraison = tCoups.map(t => { let c = Math.ceil((t + retardCapteur) / grille); if (alea() < sautCreneau) c++; return c; });
+  const events = []; let count = 0, j = 0, pw = 0;
+  for (let c = 0; c * grille <= duree; c++) {
+    while (j < livraison.length && livraison[j] <= c) { count++; pw = Math.round(puissance(j, alea)); j++; }
+    const dv = encodeRowerData({ strokeRate: 24, strokeCount: count, totalDistance: count * 9, instPace: 150, instPower: pw, elapsedTime: Math.round(c * grille) });
+    events.push({ t: Math.round(c * grille * 1000), src: 'ftms', raw: hex(dv) });
+  }
+  return { format: 'nami-session-v1', startedAt: 'synthetique', device: { ftms: 'synthetique' }, events, tCoups };
+}
+
+/* Instants des battements d'une partition (même règle que rythme.js). */
+export function battementsDe(partition, debut) {
+  const out = []; let t = debut, fin = debut;
+  const bornes = partition.map(p => (fin += p.duree));
+  for (;;) { const i = bornes.findIndex(b => t < b); if (i < 0) break; out.push(t); t += 60 / partition[i].spm; }
+  return out;
+}
+
+/* Bruit gaussien (Box-Muller) à partir d'un générateur uniforme. */
+export const gauss = alea => Math.sqrt(-2 * Math.log(Math.max(1e-12, alea()))) * Math.cos(2 * Math.PI * alea());

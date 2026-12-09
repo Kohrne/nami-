@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Nami · Poursuite — moteur v0</title>
+<title>Nami · Poursuite et Chef de nage</title>
 <style>
   :root{
     --nuit:#101D30; --indigo:#213A5C; --panneau:#18293F; --liseret:#2C4565;
@@ -79,6 +79,14 @@
   #jauge{width:100%;height:auto;aspect-ratio:1200/300;display:block;border-radius:8px;background:var(--nuit)}
   #jeuDebug{font:12px var(--mono);color:var(--ecume-2);margin-top:8px;display:flex;gap:6px 18px;flex-wrap:wrap}
   #jeuDebug b{color:var(--ecume);font-weight:600}
+  /* Le Chef de nage (gate R1) */
+  #rythme{background:var(--panneau);border:1px solid var(--liseret);border-radius:10px;padding:12px 14px;margin-bottom:14px}
+  #rythme h2{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--ecume-2);margin-bottom:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  #rythme h2 .phase{color:var(--ecume);letter-spacing:.08em}
+  #piste{width:100%;height:auto;aspect-ratio:1200/280;display:block;border-radius:8px;background:var(--nuit)}
+  #rythmeInfo{font:12px var(--mono);color:var(--ecume-2);margin-top:8px;display:flex;gap:6px 18px;flex-wrap:wrap}
+  #rythmeInfo b{color:var(--ecume);font-weight:600}
+  #rythmeBilan{font:13px/1.6 var(--mono);color:var(--ecume);margin-top:8px;white-space:pre-wrap}
   @media (prefers-reduced-motion: reduce){ #coupPulse{transition:none} }
 </style>
 </head>
@@ -112,8 +120,22 @@
 <div class="barre" id="barreSim" style="display:none">
   <label class="ctl">SPM sim <input type="range" id="simSpm" min="16" max="32" value="24"> <b id="simSpmVal">24</b></label>
   <label class="ctl">Split cible <input type="range" id="simSplit" min="95" max="180" value="125"> <b id="simSplitVal">2:05</b></label>
+  <label class="ctl"><input type="checkbox" id="simCale" checked> calé sur le battement du Chef de nage</label>
   <label class="ctl">Irrégularité <input type="range" id="simBruit" min="0" max="20" value="4"> <b id="simBruitVal">±4 s</b></label>
 </div>
+
+<section id="rythme">
+  <h2>Le Chef de nage · battement <span class="phase" id="rythmePhase">attente</span>
+    <button class="principal" id="btnRythme">▶ Démarrer (3 min)</button>
+    <button id="btnRythmeExport" disabled>Exporter la session</button></h2>
+  <canvas id="piste" width="1200" height="280"></canvas>
+  <div id="rythmeInfo"></div>
+  <div id="rythmeBilan"></div>
+  <details class="aide" style="margin-top:8px">
+    <summary>Comment jouer (gate R1)</summary>
+    <p>Rame un coup par battement, au tick. 30 s de calibration à 22 coups/min mesurent ton décalage naturel (il est ensuite retranché), puis 75 s à 22 et 75 s à 26 coups/min. Chaque coup est jugé : <b style="color:var(--ecume)">net</b> ≤ 150 ms, <b style="color:var(--teal-vif)">juste</b> ≤ 250 ms, <b style="color:var(--ember)">large</b> ≤ 400 ms, au-delà raté. L'enregistrement démarre tout seul ; à la fin, « Exporter la session » donne le fichier qui fixera les fenêtres définitives.</p>
+  </details>
+</section>
 
 <section id="jeu">
   <h2>La Poursuite <span class="phase" id="jeuPhase">attente</span>
@@ -197,6 +219,7 @@
 import { SVC_FTMS, CHR_ROWER, SVC_HR, CHR_HRM, parseRowerData, encodeRowerData, parseHeartRate, hex } from './src/ftms.js';
 import { creerMoteur, PRM, PROGRAMME } from './src/moteur.js';
 import { creerMixeur, SONS, REGLAGES_SONS } from './src/sons.js';
+import { creerRythme, PARTITION_R1, PRM_RYTHME } from './src/rythme.js';
 
 /* ===================== État & utilitaires ===================== */
 const $ = id => document.getElementById(id);
@@ -296,7 +319,7 @@ function pipelineRameur(tMs, dv){
              cv:etat.cv!=null?+etat.cv.toFixed(2):null, coup } });
   }
 
-  if (!r.error) moteur.trame(f);              // le moteur suit l'entrée en continu
+  if (!r.error){ moteur.trame(f); avancerRythme(); rythme.trame(f); }  // les moteurs suivent l'entrée en continu
   majTuiles(f); majStats(); majTrames(dv,r,f);
   etat.histo.push({ t:tMs, inst:paceValide?f.instPace:null, lisse:etat.splitLisse, coup });
   while (etat.histo.length && tMs-etat.histo[0].t>120000) etat.histo.shift();
@@ -526,7 +549,7 @@ function rejouer(){
   const x = parseInt($('vitesseReplay').value,10);
   etat.replayEnCours = true; etat.position = 0; etat.splits = []; etat.splitLisse = null;
   etat.dernierCount = null; etat.tDerniereTrame = null; etat.tDernierCoup = null;
-  moteur.oublierCompteur();
+  moteur.oublierCompteur(); rythme.oublierCompteur();
   $('btnReplay').textContent='⏹ Stop'; journal(`Replay ×${x} démarré`,'ok');
   const evts = sessionChargee.events.filter(e=>e.src==='ftms'||e.src==='hr');
   const tBase = evts.length?evts[0].t:0, tDebut = performance.now();
@@ -548,7 +571,7 @@ function arreterReplay(){
 
 /* ===================== Simulateur =====================
    Génère de vraies trames FTMS encodées → repassent par le décodeur réel. */
-let simInterval=null, sim={ count:0, dist:0, t0:0, phase:0 };
+let simInterval=null, sim={ count:0, dist:0, t0:0, phase:0 }, simCible=null;
 function basculerSim(){
   if (etat.simEnCours){
     clearInterval(simInterval); etat.simEnCours=false;
@@ -556,7 +579,7 @@ function basculerSim(){
     journal('Simulateur arrêté','ok'); return;
   }
   etat.simEnCours=true; sim={ count:0, dist:0, t0:performance.now(), phase:0 };
-  moteur.oublierCompteur(); etat.dernierCount = null;
+  moteur.oublierCompteur(); rythme.oublierCompteur(); etat.dernierCount = null; simCible = null;
   $('btnSim').textContent='⏹ Stop simulateur'; $('barreSim').style.display='flex';
   journal('Simulateur démarré (trames encodées FTMS → décodeur réel)','ok');
   let dernierCoupT = performance.now(), splitCourant = parseInt($('simSplit').value,10);
@@ -565,7 +588,15 @@ function basculerSim(){
     const spm = parseInt($('simSpm').value,10);
     const cible = parseInt($('simSplit').value,10);
     const bruit = parseInt($('simBruit').value,10);
-    if (maintenant-dernierCoupT >= 60000/spm){
+    // Calé sur le battement : coup ~250 ms après chaque battement, bruit = irrégularité × 10 ms.
+    const r = rythme.etat();
+    let coupMaintenant;
+    if ($('simCale').checked && r.phase==='jeu'){
+      if (simCible==null && r.battementsAVenir.length) simCible = r.battementsAVenir[0].t + 0.25 + (Math.random()*2-1)*bruit*0.01;
+      coupMaintenant = simCible!=null && r.t >= simCible;
+      if (coupMaintenant) simCible = null;
+    } else coupMaintenant = maintenant-dernierCoupT >= 60000/spm;
+    if (coupMaintenant){
       dernierCoupT = maintenant; sim.count++;
       splitCourant = cible + (Math.random()*2-1)*bruit;
     }
@@ -596,12 +627,13 @@ setInterval(()=>{
   horlogeReste += Math.min(1, (maintenant - horlogeDerniere)/1000) * facteur;
   horlogeDerniere = maintenant;
   while (horlogeReste >= PAS){ moteur.tick(PAS); horlogeReste -= PAS; }   // pas fixe 10 Hz
+  avancerRythme();
 }, 1000/PRM.tickHz);
 
 const NOMS_PHASE = { attente:'attente', echauffement:'échauffement · calibration', round:'poursuite',
   derniereChance:'dernière chance', coda:'coda', echec:'échec', capture:'capture', annule:'run annulée' };
 function surEvenementJeu(e){
-  sons.surEvenement(e);
+  if (!rythmeActif()) sons.surEvenement(e);   // pendant le Chef de nage, seul le métronome sonne
   if (e.type === 'coup') return;
   if (etat.enregistrement) etat.enregistrement.events.push({ t:tRel(), src:'jeu', data:e });
   const msg = {
@@ -732,6 +764,138 @@ $('btnPartie').onclick = ()=>{ sons.deverrouiller(); ecartAffiche = null; moteur
 $('btnRetry').onclick = ()=>{ sons.deverrouiller(); ecartAffiche = null; moteur.retry(); };
 // iOS : le son ne peut démarrer qu'après un geste de l'utilisateur.
 document.addEventListener('pointerdown', ()=>sons.deverrouiller(), { once:true });
+
+
+/* ===================== Le Chef de nage · gate R1 =====================
+   Module pur src/rythme.js. L'hôte lui donne une horloge précise : avant
+   chaque trame, l'horloge avance jusqu'à l'instant de réception, pour que
+   le jugement ne soit pas quantifié par la boucle de 100 ms. Le métronome
+   est programmé à l'avance sur l'horloge audio. Aucun rouge : il est au kraken. */
+const rythme = creerRythme({ onEvenement: surEvenementRythme });
+let rythmeHorloge = performance.now();
+const rythmeActif = () => rythme.etat().phase === 'jeu';
+function avancerRythme(){
+  const maintenant = performance.now();
+  const facteur = etat.replayEnCours ? parseInt($('vitesseReplay').value,10) : 1;
+  let dt = Math.min(1, (maintenant - rythmeHorloge)/1000) * facteur;
+  rythmeHorloge = maintenant;
+  while (dt > 1e-6){ const d = Math.min(0.1, dt); rythme.tick(d); dt -= d; }
+  programmerMetronome(facteur);
+}
+const battementsProgrammes = new Set();
+function programmerMetronome(facteur){
+  const r = rythme.etat();
+  if (r.phase !== 'jeu') return;
+  for (const b of r.battementsAVenir){
+    if (battementsProgrammes.has(b.i) || b.t - r.t > 0.3*facteur) continue;
+    battementsProgrammes.add(b.i);
+    sons.jouerA('tick', (b.t - r.t)/facteur, { gain: b.i % 4 === 0 ? 1.9 : 1.1 });
+  }
+}
+const COULEURS_VERDICT = { net:'#EDE4D3', juste:'#4A9BBF', large:'#E08A3C', rate:'#5A6B82', manque:'#5A6B82' };
+const NOMS_VERDICT = { net:'NET', juste:'JUSTE', large:'LARGE', rate:'RATÉ', manque:'MANQUÉ' };
+const coupsPiste = [];   // {t (corrigé), verdict} pour la piste
+function surEvenementRythme(e){
+  if (etat.enregistrement) etat.enregistrement.events.push({ t:tRel(), src:'rythme', data:e });
+  if (e.type === 'coup' && e.verdict){
+    const r = rythme.etat();
+    coupsPiste.push({ t: e.t - (r.latence ?? 0), verdict: e.verdict });
+    while (coupsPiste.length > 40) coupsPiste.shift();
+  } else if (e.type === 'coup' && e.calibration) {
+    coupsPiste.push({ t: e.t, verdict: null });
+  }
+  const msg = {
+    debut:'Chef de nage : 30 s de calibration à 22 coups/min, un coup par battement',
+    calibration:e.latence!=null && `Latence calibrée : ${Math.round(e.latence*1000)} ms sur ${e.coups} coups${e.parDefaut?' (trop peu de coups : valeur par défaut)':''}`,
+    passage:`Passage « ${e.nom} » · ${e.spm} coups/min`,
+    fin:e.resume && `Chef de nage terminé : ${e.resume.pctDansJuste} % des battements juste ou net`,
+  }[e.type];
+  if (msg) journal('Rythme · '+msg, 'ok');
+  if (e.type === 'debut'){
+    battementsProgrammes.clear(); coupsPiste.length = 0; $('rythmeBilan').textContent = '';
+    if (!etat.enregistrement) basculerEnregistrement();
+  }
+  if (e.type === 'fin'){
+    if (etat.enregistrement) basculerEnregistrement();
+    $('btnRythmeExport').disabled = false;
+    $('rythmeBilan').textContent = 'Bilan (hors calibration)\n' + e.passages.map(p =>
+      `${p.nom.padEnd(14)} ${String(p.battements).padStart(3)} battements · net ${p.net} · juste ${p.juste} · large ${p.large} · raté ${p.rate} · manqué ${p.manque}`
+      + ` · ${p.pctDansJuste} % juste ou net · |écart| médian ${p.ecartMedian==null?'—':Math.round(p.ecartMedian*1000)+' ms'}, p90 ${p.ecartP90==null?'—':Math.round(p.ecartP90*1000)+' ms'}, biais ${p.biais==null?'—':Math.round(p.biais*1000)+' ms'}`
+    ).join('\n') + `\nLatence retranchée : ${Math.round(e.latence*1000)} ms. Exporte la session et envoie-la : elle fixe les fenêtres définitives.`;
+  }
+}
+
+function dessinePiste(){
+  const c=$('piste'), ctx=c.getContext('2d'), W=c.width, H=c.height;
+  const r = rythme.etat();
+  $('rythmePhase').textContent = r.phase==='jeu' ? (r.calibration ? 'calibration' : (r.passage?.nom ?? '')) + (r.passage ? ` · ${r.passage.spm} coups/min` : '') : r.phase==='fin' ? 'terminé' : 'attente';
+  $('btnRythme').textContent = r.phase==='jeu' ? '■ Recommencer' : '▶ Démarrer (3 min)';
+  ctx.fillStyle='#101D30'; ctx.fillRect(0,0,W,H);
+
+  // progression de la partition
+  ctx.fillStyle='#213A5C'; ctx.fillRect(40,18,W-80,4);
+  ctx.fillStyle='#2D6E8E'; ctx.fillRect(40,18,(W-80)*r.progression,4);
+
+  // pulsation du battement (ember), à gauche
+  const ph = r.phaseBattement;
+  const rayon = ph==null ? 26 : 26 + 22*Math.exp(-ph*6);
+  ctx.beginPath(); ctx.arc(120,150,rayon,0,Math.PI*2);
+  ctx.fillStyle = ph==null ? '#213A5C' : `rgba(224,138,60,${0.25+0.75*Math.exp(-ph*5)})`; ctx.fill();
+
+  // piste : maintenant en x0, temps vers la droite
+  const x0 = 380, ech = 120, tNow = r.t;
+  const X = t => x0 + (t - tNow)*ech;
+  ctx.fillStyle='rgba(45,110,142,.28)'; ctx.fillRect(x0-PRM_RYTHME.juste*ech, 60, 2*PRM_RYTHME.juste*ech, 180);
+  ctx.fillStyle='rgba(237,228,211,.10)'; ctx.fillRect(x0-PRM_RYTHME.net*ech, 60, 2*PRM_RYTHME.net*ech, 180);
+  ctx.strokeStyle='#EDE4D3'; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(x0,56); ctx.lineTo(x0,244); ctx.stroke();
+  // battements à venir et récents (la période suffit à retrouver les précédents)
+  if (r.phase==='jeu' && r.periode){
+    const prochains = r.battementsAVenir;
+    const ref = r.dernierBattement ?? prochains[0] ?? null;
+    if (ref){
+      for (let k=-3; k<8; k++){
+        const t = ref.t + k*r.periode, i = ref.i + k;
+        const x = X(t); if (x<200 || x>W-20) continue;
+        const fort = i % 4 === 0;
+        ctx.strokeStyle = fort ? '#EDE4D3' : '#B9AE9A'; ctx.lineWidth = fort ? 4 : 2;
+        ctx.beginPath(); ctx.moveTo(x, fort?80:100); ctx.lineTo(x, fort?220:200); ctx.stroke();
+      }
+    }
+  }
+  // coups (temps corrigé de la latence) : points colorés par verdict
+  for (const p of coupsPiste){
+    const x = X(p.t); if (x<200 || x>W) continue;
+    ctx.beginPath(); ctx.arc(x,150,9,0,Math.PI*2);
+    ctx.fillStyle = p.verdict ? COULEURS_VERDICT[p.verdict] : '#B9AE9A'; ctx.fill();
+  }
+  // dernier verdict, s'efface en 1 s
+  const v = r.dernierVerdict;
+  if (v && r.t - v.t < 1.2){
+    ctx.globalAlpha = Math.max(0, 1 - (r.t - v.t)/1.2);
+    ctx.fillStyle = COULEURS_VERDICT[v.verdict]; ctx.font = '600 44px system-ui,sans-serif'; ctx.textAlign='center';
+    ctx.fillText(NOMS_VERDICT[v.verdict], 120, 250);
+    ctx.globalAlpha = 1;
+  }
+  // 16 derniers verdicts
+  r.derniers.forEach((d,k)=>{ ctx.fillStyle = COULEURS_VERDICT[d.verdict]; ctx.fillRect(W-40-16*14 + k*14, 34, 10, 10); });
+  ctx.textAlign='left'; ctx.font='14px ui-monospace,monospace'; ctx.fillStyle='#B9AE9A';
+  if (r.calibration) ctx.fillText(`calibration : ${r.coupsCalibration} coups mesurés`, 40, 50);
+  else if (r.derive) ctx.fillText(r.derive==='avance' ? 'tu es en avance' : r.derive==='retard' ? 'tu es en retard' : 'calé', 40, 50);
+
+  const st = r.stats;
+  $('rythmeInfo').innerHTML = [
+    ['latence', r.latence==null ? '—' : Math.round(r.latence*1000)+' ms'],
+    ['ta cadence', r.pll ? r.pll.spm.toFixed(1)+' /min' : '—'],
+    ['battements', st.battements], ['juste ou net', st.battements ? st.pctDansJuste+' %' : '—'],
+    ['|écart| médian', st.ecartMedian==null ? '—' : Math.round(st.ecartMedian*1000)+' ms'],
+    ['puissance de réf.', r.referencePuissance==null ? '—' : Math.round(r.referencePuissance)+' W'],
+    ['dernier coup', r.derniers.length ? (r.derniers.at(-1).nuance ?? '—') : '—'],
+  ].map(([k,v])=>`<span>${k} <b>${v}</b></span>`).join('');
+  requestAnimationFrame(dessinePiste);
+}
+requestAnimationFrame(dessinePiste);
+$('btnRythme').onclick = ()=>{ sons.deverrouiller(); avancerRythme(); rythme.demarrer(); garderEcranAllume(); };
+$('btnRythmeExport').onclick = exporter;
 
 /* ===================== Banc d'écoute =====================
    Chaque son à la demande, le cœur piloté à la main (proximité, tendance),

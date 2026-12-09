@@ -1,6 +1,6 @@
 # Nami
 
-Jeu sur rameur connecté (FTMS) : **La Poursuite**, un kraken qui chasse la barque, l'écart étant piloté par l'allure et la régularité du rameur.
+Jeu sur rameur connecté (FTMS) : **La Poursuite**, un kraken qui chasse la barque, l'écart étant piloté par l'allure et la régularité du rameur ; **Le Chef de nage**, mode rythme (gate R1 : battement et jugement des coups) ; **L'Affrontement**, combat scripté HIIT (à venir).
 
 Ce dépôt est la référence pour le code et les paramètres. La conception (`Nami-conception-v0_5.md`) et le manifeste des assets restent dans le projet Claude.
 
@@ -12,7 +12,8 @@ Ce dépôt est la référence pour le code et les paramètres. La conception (`N
 | `src/ftms.js` | Décodeur / encodeur FTMS Rower Data et Heart Rate, purs. |
 | `src/moteur.js` | Moteur de la Poursuite v0 : objet `PRM`, programme HIIT, machine à états `attente → échauffement → rounds ⇄ dernière chance → coda → capture`, branches `échec` et `annule`, `retry`. Module pur, sans DOM ni horloge système. |
 | `src/sons.js` | Maquettes sonores des 8 sons du §9 en synthèse Web Audio (la nappe est différée), mixeur branché sur les événements du moteur : tick à chaque coup, cœur piloté par la proximité (tempo) et la tendance (filtre), en phase avec le pouls de l'œil. |
-| `src/harnais.js` | Replay d'une session dans le moteur en temps virtuel (10 Hz) et sessions synthétiques. |
+| `src/rythme.js` | Le Chef de nage, gate R1 : battement imposé par la partition, calibration de latence (30 s), verdict par coup (net ≤ 150 ms, juste ≤ 250, large ≤ 400, raté, manqué), PLL sur les coups réels, nuance normal / fort (+25 % de la puissance de référence). Module pur. |
+| `src/harnais.js` | Replay d'une session dans le moteur en temps virtuel (10 Hz), replay du Chef de nage à l'instant exact des trames, sessions synthétiques (dont un rameur qui suit un battement, trames sur la grille de 195,3 ms). |
 | `tests/` | Tests de non-régression sur la session de référence du 12/06/2026 (`node --test`). |
 
 ## Lancer
@@ -27,6 +28,14 @@ Ce dépôt est la référence pour le code et les paramètres. La conception (`N
 3. Après un échec ou une capture, « Retry » garde la VR et repart à l'Effort 1.
 
 Le replay accéléré accélère aussi l'horloge du jeu.
+
+## Le Chef de nage (gate R1)
+
+1. Connecter le rameur, puis « Démarrer (3 min) » dans le panneau Le Chef de nage. L'enregistrement démarre tout seul.
+2. Ramer un coup par battement, au tick (accent tous les 4 temps). 30 s de calibration à 22 coups/min, puis 75 s à 22 et 75 s à 26.
+3. À la fin, le bilan par passage s'affiche ; « Exporter la session » donne le fichier qui fixera les fenêtres définitives.
+
+Sans rameur : le simulateur, case « calé sur le battement » cochée, rame ~250 ms après chaque battement (bruit = irrégularité × 10 ms).
 
 ## Version autonome (sans serveur)
 
