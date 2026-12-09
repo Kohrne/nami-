@@ -8,8 +8,8 @@ const sansModule = src => src.replace(/^import .*$/gm, '').replace(/^export (con
 let html = lire('index.html');
 const imports = /<script type="module">\n[\s\S]*?(?=\nconst \$ = )/;
 if (!imports.test(html)) throw new Error('en-tête de module introuvable dans index.html');
-html = html.replace(imports, () => '<script type="module">\n/* Build autonome : src/ftms.js, moteur.js, sons.js et rythme.js inlinés */\n'
-  + sansModule(lire('src/ftms.js')) + '\n' + sansModule(lire('src/moteur.js')) + '\n' + sansModule(lire('src/sons.js')) + '\n' + sansModule(lire('src/rythme.js')) + '\n');
+html = html.replace(imports, () => '<script type="module">\n/* Build autonome : src/ftms.js, moteur.js, sons.js, rythme.js et combat.js inlinés */\n'
+  + sansModule(lire('src/ftms.js')) + '\n' + sansModule(lire('src/moteur.js')) + '\n' + sansModule(lire('src/sons.js')) + '\n' + sansModule(lire('src/rythme.js')) + '\n' + sansModule(lire('src/combat.js')) + '\n');
 fs.mkdirSync(new URL('../dist/', import.meta.url), { recursive: true });
 fs.writeFileSync(new URL('../dist/nami.html', import.meta.url), html);
 console.log('dist/nami.html', html.length, 'octets');

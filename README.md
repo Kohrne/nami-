@@ -1,6 +1,6 @@
 # Nami
 
-Jeu sur rameur connecté (FTMS) : **La Poursuite**, un kraken qui chasse la barque, l'écart étant piloté par l'allure et la régularité du rameur ; **Le Chef de nage**, mode rythme (gate R1 : battement et jugement des coups) ; **L'Affrontement**, combat scripté HIIT (à venir).
+Jeu sur rameur connecté (FTMS) : **La Poursuite**, un kraken qui chasse la barque, l'écart étant piloté par l'allure et la régularité du rameur ; **Le Chef de nage**, mode rythme (gate R1 : battement et jugement des coups) ; **L'Affrontement**, duel contre le kraken calé sur le programme HIIT.
 
 Ce dépôt est la référence pour le code et les paramètres. La conception (`Nami-conception-v0_5.md`) et le manifeste des assets restent dans le projet Claude.
 
@@ -13,6 +13,7 @@ Ce dépôt est la référence pour le code et les paramètres. La conception (`N
 | `src/moteur.js` | Moteur de la Poursuite v0 : objet `PRM`, programme HIIT, machine à états `attente → échauffement → rounds ⇄ dernière chance → coda → capture`, branches `échec` et `annule`, `retry`. Module pur, sans DOM ni horloge système. |
 | `src/sons.js` | Maquettes sonores des 8 sons du §9 en synthèse Web Audio (la nappe est différée), mixeur branché sur les événements du moteur : tick à chaque coup, cœur piloté par la proximité (tempo) et la tendance (filtre), en phase avec le pouls de l'œil. |
 | `src/rythme.js` | Le Chef de nage, gate R1 : battement imposé par la partition, calibration de latence (30 s), verdict par coup (net ≤ 150 ms, juste ≤ 250, large ≤ 400, raté, manqué), PLL sur les coups réels, nuance normal / fort (+25 % de la puissance de référence). Module pur. |
+| `src/combat.js` | L'Affrontement : calibration VR et puissance, frappe = base × régularité à l'allure cible (plafonnée), fouet → esquive (+10 % sur 2 coups) → brèche (3 coups forts = critique ×3), étreinte (CV < 5 %), récups qui réparent la coque, coda 30 s. Script d'attaques fixe, `PRM_COMBAT`. Module pur. |
 | `src/harnais.js` | Replay d'une session dans le moteur en temps virtuel (10 Hz), replay du Chef de nage à l'instant exact des trames, sessions synthétiques (dont un rameur qui suit un battement, trames sur la grille de 195,3 ms). |
 | `tests/` | Tests de non-régression sur la session de référence du 12/06/2026 (`node --test`). |
 
@@ -28,6 +29,10 @@ Ce dépôt est la référence pour le code et les paramètres. La conception (`N
 3. Après un échec ou une capture, « Retry » garde la VR et repart à l'Effort 1.
 
 Le replay accéléré accélère aussi l'horloge du jeu.
+
+## L'Affrontement
+
+« Démarrer le combat (10 min) » : 90 s d'échauffement calibrent la VR et la puissance, puis les 4 efforts et 4 récups du programme HIIT, puis 30 s de coda. L'enregistrement démarre tout seul ; « Exporter la session » à la fin. Les tests jouent six profils de rameurs synthétiques qui voient l'écran et réagissent aux annonces (`jouerCombat`, `PROFILS_COMBAT`).
 
 ## Le Chef de nage (gate R1)
 

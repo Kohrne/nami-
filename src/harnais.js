@@ -118,3 +118,98 @@ export function battementsDe(partition, debut) {
 
 /* Bruit gaussien (Box-Muller) à partir d'un générateur uniforme. */
 export const gauss = alea => Math.sqrt(-2 * Math.log(Math.max(1e-12, alea()))) * Math.cos(2 * Math.PI * alea());
+
+/* ---------- L'Affrontement (combat) ---------- */
+import { creerCombat } from './combat.js';
+
+/* Replay d'une session enregistrée dans le moteur de combat (temps virtuel, 10 Hz). */
+export function rejouerCombat(session, { prm, tickMs = 100, demarrerA = tickMs } = {}) {
+  const trames = session.events.filter(e => e.src === 'ftms');
+  const c = creerCombat({ prm });
+  if (!trames.length) return { combat: c, evenements: [] };
+  const t0 = trames[0].t, fin = trames[trames.length - 1].t - t0;
+  let i = 0, demarre = false;
+  for (let T = 0; T <= fin + tickMs; T += tickMs) {
+    while (i < trames.length && trames[i].t - t0 <= T) { c.trame(parseRowerData(hexVersDataView(trames[i].raw)).fields || {}); i++; }
+    if (!demarre && T >= demarrerA) { c.demarrer(); demarre = true; }
+    c.tick(tickMs / 1000);
+  }
+  return { combat: c, evenements: c.evenements() };
+}
+
+/* Partie en boucle fermée : un rameur synthétique décide de chaque coup en
+   voyant l'état du jeu (comme un joueur voit l'écran). Trames FTMS à 5 Hz,
+   encodées puis décodées par le vrai décodeur.
+   politique(etat, alea) → { split, spm } ou null (arrêt). Puissance = 2,80 / (split/500)³. */
+export function jouerCombat({ politique, graine = 3, dureeMax = 700, prm } = {}) {
+  let x = graine >>> 0;
+  const alea = () => { x = (x * 1664525 + 1013904223) >>> 0; return x / 2 ** 32; };
+  const c = creerCombat({ prm });
+  const dt = 0.2;
+  let t = 0, count = 0, dist = 0, prochain = 0.5, pace = 0xFFFF, spm = 0, puissance = 0;
+  c.trame({ strokeCount: 0, instPace: 0xFFFF, strokeRate: 0 });
+  c.demarrer();
+  while (t < dureeMax) {
+    const e = c.etat();
+    if (e.phase === 'fin' || e.phase === 'annule') break;
+    if (t >= prochain) {
+      const d = politique(e, alea);
+      if (d) {
+        count++; pace = Math.round(d.split); spm = d.spm ?? 24;
+        puissance = Math.round(2.8 / Math.pow(d.split / 500, 3));
+        prochain = t + 60 / spm;
+      } else { pace = 0xFFFF; spm = 0; prochain = t + 1; }
+    }
+    if (pace !== 0xFFFF) dist += 500 / pace * dt;
+    const f = parseRowerData(encodeRowerData({ strokeRate: spm, strokeCount: count, totalDistance: Math.round(dist),
+      instPace: pace, instPower: pace === 0xFFFF ? 0 : puissance, elapsedTime: Math.round(t) })).fields;
+    c.trame(f);
+    for (let k = 0; k < 2; k++) c.tick(dt / 2);
+    t += dt;
+  }
+  return { combat: c, evenements: c.evenements(), etat: c.etat() };
+}
+
+/* Profils de joueurs (VR d'échauffement 2:40/500 m). bruit = écart-type relatif du split. */
+export const PROFILS_COMBAT = {
+  // suit le programme avec régularité et répond à chaque attaque
+  assidu: { cible: 1.02, recup: 0.75, bruit: 0.015, reagit: true },
+  // même allure, ne réagit à aucune attaque
+  passif: { cible: 1.02, recup: 0.75, bruit: 0.015, reagit: false },
+  // allure constante à 100 % VR, efforts et récups confondus
+  constant: { fixe: 1.00, bruit: 0.015, reagit: false },
+  // force brute : 112 % VR partout, irrégulier, réagit aux fouets
+  brute: { fixe: 1.12, bruit: 0.06, reagit: true },
+  // 112 % VR partout mais régulier
+  surregime: { fixe: 1.12, bruit: 0.015, reagit: true },
+  // suit le programme mais s'arrête dans les récups
+  decrocheur: { cible: 1.02, recup: 0.75, bruit: 0.015, reagit: true, arretRecup: true },
+};
+
+export function politiqueProfil(pr, { vrEchauffement = 160 } = {}) {
+  let accel = 0, forts = 0, dejaVu = null, arretDebut = null;
+  return (e, alea) => {
+    const bruit = s => s * (1 + pr.bruit * gauss(alea));
+    if (e.phase === 'echauffement' || !e.vRef) return { split: bruit(vrEchauffement), spm: 22 };
+    let v;
+    if (pr.fixe) v = pr.fixe * e.vRef;
+    else if (e.phase === 'recup') {
+      if (pr.arretRecup) { if (arretDebut == null || arretDebut.seg !== e.segment.index) arretDebut = { seg: e.segment.index }; if (e.segment.tSeg < 25) return null; }
+      v = pr.recup * e.vRef;
+    } else v = pr.cible * e.cible;
+    let reg = 1;
+    if (pr.reagit) {
+      const a = e.attaque;
+      const cle = a ? a.type + ':' + e.segment?.index + ':' + (a.etat) : null;
+      if (a && a.type === 'fouet' && a.etat === 'annonce' && dejaVu !== 'f' + e.segment?.index + a.ref) { dejaVu = 'f' + e.segment?.index + a.ref; accel = 3; }
+      if (e.breche && forts === 0 && e.breche.coups === 0) forts = 3;
+      if (a && a.type === 'etreinte' && a.etat !== undefined) reg = 0.4; // se concentre : moins de bruit
+      void cle;
+    }
+    let split = 500 / v;
+    if (accel > 0) { split /= 1.16; accel--; }
+    else if (forts > 0) { split /= Math.cbrt(1.4); forts--; }
+    const s = 500 / v === split ? split * (1 + pr.bruit * reg * gauss(alea)) : split * (1 + pr.bruit * reg * gauss(alea));
+    return { split: s, spm: e.phase === 'recup' ? 20 : 26 };
+  };
+}
