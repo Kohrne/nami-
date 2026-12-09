@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Nami · Poursuite — moteur v0</title>
+<title>Nami · Poursuite, Envol, Affrontement, Chef de nage</title>
 <style>
   :root{
     --nuit:#101D30; --indigo:#213A5C; --panneau:#18293F; --liseret:#2C4565;
@@ -79,6 +79,28 @@
   #jauge{width:100%;height:auto;aspect-ratio:1200/300;display:block;border-radius:8px;background:var(--nuit)}
   #jeuDebug{font:12px var(--mono);color:var(--ecume-2);margin-top:8px;display:flex;gap:6px 18px;flex-wrap:wrap}
   #jeuDebug b{color:var(--ecume);font-weight:600}
+  /* L'Envol */
+  #envol{background:var(--panneau);border:1px solid var(--liseret);border-radius:10px;padding:12px 14px;margin-bottom:14px}
+  #envol h2{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--ecume-2);margin-bottom:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  #envol h2 .phase{color:var(--ecume);letter-spacing:.08em}
+  #ciel{width:100%;height:auto;aspect-ratio:1200/340;display:block;border-radius:8px;background:var(--nuit)}
+  #envolInfo{font:12px var(--mono);color:var(--ecume-2);margin-top:8px;display:flex;gap:6px 18px;flex-wrap:wrap}
+  #envolInfo b{color:var(--ecume);font-weight:600}
+  /* L'Affrontement (combat) */
+  #combat{background:var(--panneau);border:1px solid var(--liseret);border-radius:10px;padding:12px 14px;margin-bottom:14px}
+  #combat h2{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--ecume-2);margin-bottom:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  #combat h2 .phase{color:var(--ecume);letter-spacing:.08em}
+  #arene{width:100%;height:auto;aspect-ratio:1200/300;display:block;border-radius:8px;background:var(--nuit)}
+  #combatInfo{font:12px var(--mono);color:var(--ecume-2);margin-top:8px;display:flex;gap:6px 18px;flex-wrap:wrap}
+  #combatInfo b{color:var(--ecume);font-weight:600}
+  /* Le Chef de nage (gate R1) */
+  #rythme{background:var(--panneau);border:1px solid var(--liseret);border-radius:10px;padding:12px 14px;margin-bottom:14px}
+  #rythme h2{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--ecume-2);margin-bottom:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  #rythme h2 .phase{color:var(--ecume);letter-spacing:.08em}
+  #piste{width:100%;height:auto;aspect-ratio:1200/280;display:block;border-radius:8px;background:var(--nuit)}
+  #rythmeInfo{font:12px var(--mono);color:var(--ecume-2);margin-top:8px;display:flex;gap:6px 18px;flex-wrap:wrap}
+  #rythmeInfo b{color:var(--ecume);font-weight:600}
+  #rythmeBilan{font:13px/1.6 var(--mono);color:var(--ecume);margin-top:8px;white-space:pre-wrap}
   @media (prefers-reduced-motion: reduce){ #coupPulse{transition:none} }
 </style>
 </head>
@@ -104,16 +126,61 @@
   </label>
   <button id="btnReplay" disabled>▶ Rejouer</button>
   <button id="btnSim">Simulateur</button>
+  <button id="btnManuel">Rame à la main</button>
   <label class="ctl">Lissage
     <select id="fenetreLissage"><option>3</option><option selected>4</option><option>5</option></select> coups
   </label>
 </div>
 
+<div class="barre" id="barreManuel" style="display:none">
+  <button class="principal" id="padCoup" style="padding:22px 46px;font-size:18px;touch-action:none;user-select:none">Coup</button>
+  <span class="ctl" style="max-width:420px">Clique (ou barre d'espace) pour chaque coup de rame. Plus tu tiens appuyé, plus le coup est fort : appui bref ≈ 75 %, ~0,45 s ≈ 100 %, 0,9 s et plus ≈ 145 % de puissance.</span>
+  <label class="ctl">Allure de base <input type="range" id="manSplit" min="95" max="200" value="160"> <b id="manSplitVal">2:40</b></label>
+  <span class="ctl">dernier coup <b id="manDernier">—</b></span>
+</div>
 <div class="barre" id="barreSim" style="display:none">
   <label class="ctl">SPM sim <input type="range" id="simSpm" min="16" max="32" value="24"> <b id="simSpmVal">24</b></label>
   <label class="ctl">Split cible <input type="range" id="simSplit" min="95" max="180" value="125"> <b id="simSplitVal">2:05</b></label>
+  <label class="ctl"><input type="checkbox" id="simCale" checked> calé sur le battement du Chef de nage</label>
   <label class="ctl">Irrégularité <input type="range" id="simBruit" min="0" max="20" value="4"> <b id="simBruitVal">±4 s</b></label>
 </div>
+
+<section id="envol">
+  <h2>L'Envol <span class="phase" id="envolPhase">attente</span>
+    <button class="principal" id="btnEnvol">▶ Démarrer l'envol (10 min)</button>
+    <button id="btnEnvolExport" disabled>Exporter la session</button></h2>
+  <canvas id="ciel" width="1200" height="340"></canvas>
+  <div id="envolInfo"></div>
+  <details class="aide" style="margin-top:8px">
+    <summary>Comment jouer</summary>
+    <p>90 s d'échauffement calibrent ta VR et ta puissance de référence. Ensuite, chaque coup fait bondir le poisson à une hauteur donnée par sa puissance : à l'allure cible, il reste au milieu ; un coup plus appuyé le fait monter, un coup plus léger le fait descendre. Passe dans l'ouverture des arches (les deux suivantes sont visibles). Le vent de face annonce les efforts : accélère, sinon le kraken, invisible tant que ton allure est bonne, se rapproche. 3 vies : une arche heurtée, une chute à l'eau (5 s sans coup) ou le kraken en coûtent une.</p>
+  </details>
+</section>
+
+<section id="combat">
+  <h2>L'Affrontement <span class="phase" id="combatPhase">attente</span>
+    <button class="principal" id="btnCombat">▶ Démarrer le combat (10 min)</button>
+    <button id="btnCombatExport" disabled>Exporter la session</button></h2>
+  <canvas id="arene" width="1200" height="300"></canvas>
+  <div id="combatInfo"></div>
+  <details class="aide" style="margin-top:8px">
+    <summary>Comment jouer</summary>
+    <p>90 s d'échauffement calibrent ta VR et ta puissance de référence, puis le programme HIIT (4 efforts, 4 récups) et une coda de 30 s. En effort, chaque coup à l'allure cible frappe le kraken, d'autant plus fort que tu es régulier ; aller plus vite ne frappe pas plus fort, et sous la cible le kraken récupère. Annonces (5 s) : <b>fouet</b> → accélère nettement sur 2 coups pour esquiver, puis 3 coups forts dans la brèche ; <b>étreinte</b> → reste régulier à la cible jusqu'au bout. En récup, rame entre 70 % et la cible pour réparer la coque ; ne t'arrête pas, le kraken se soigne.</p>
+  </details>
+</section>
+
+<section id="rythme">
+  <h2>Le Chef de nage · battement <span class="phase" id="rythmePhase">attente</span>
+    <button class="principal" id="btnRythme">▶ Démarrer (3 min)</button>
+    <button id="btnRythmeExport" disabled>Exporter la session</button></h2>
+  <canvas id="piste" width="1200" height="280"></canvas>
+  <div id="rythmeInfo"></div>
+  <div id="rythmeBilan"></div>
+  <details class="aide" style="margin-top:8px">
+    <summary>Comment jouer (gate R1)</summary>
+    <p>Rame un coup par battement, au tick. 30 s de calibration à 22 coups/min mesurent ton décalage naturel (il est ensuite retranché), puis 75 s à 22 et 75 s à 26 coups/min. Chaque coup est jugé : <b style="color:var(--ecume)">net</b> ≤ 150 ms, <b style="color:var(--teal-vif)">juste</b> ≤ 250 ms, <b style="color:var(--ember)">large</b> ≤ 400 ms, au-delà raté. L'enregistrement démarre tout seul ; à la fin, « Exporter la session » donne le fichier qui fixera les fenêtres définitives.</p>
+  </details>
+</section>
 
 <section id="jeu">
   <h2>La Poursuite <span class="phase" id="jeuPhase">attente</span>
@@ -197,6 +264,9 @@
 import { SVC_FTMS, CHR_ROWER, SVC_HR, CHR_HRM, parseRowerData, encodeRowerData, parseHeartRate, hex } from './src/ftms.js';
 import { creerMoteur, PRM, PROGRAMME } from './src/moteur.js';
 import { creerMixeur, SONS, REGLAGES_SONS } from './src/sons.js';
+import { creerRythme, PARTITION_R1, PRM_RYTHME } from './src/rythme.js';
+import { creerCombat, PRM_COMBAT } from './src/combat.js';
+import { creerEnvol } from './src/envol.js';
 
 /* ===================== État & utilitaires ===================== */
 const $ = id => document.getElementById(id);
@@ -296,7 +366,7 @@ function pipelineRameur(tMs, dv){
              cv:etat.cv!=null?+etat.cv.toFixed(2):null, coup } });
   }
 
-  if (!r.error) moteur.trame(f);              // le moteur suit l'entrée en continu
+  if (!r.error){ moteur.trame(f); combat.trame(f); envol.trame(f); avancerRythme(); rythme.trame(f); }  // les moteurs suivent l'entrée en continu
   majTuiles(f); majStats(); majTrames(dv,r,f);
   etat.histo.push({ t:tMs, inst:paceValide?f.instPace:null, lisse:etat.splitLisse, coup });
   while (etat.histo.length && tMs-etat.histo[0].t>120000) etat.histo.shift();
@@ -526,7 +596,7 @@ function rejouer(){
   const x = parseInt($('vitesseReplay').value,10);
   etat.replayEnCours = true; etat.position = 0; etat.splits = []; etat.splitLisse = null;
   etat.dernierCount = null; etat.tDerniereTrame = null; etat.tDernierCoup = null;
-  moteur.oublierCompteur();
+  moteur.oublierCompteur(); rythme.oublierCompteur(); combat.oublierCompteur(); envol.oublierCompteur();
   $('btnReplay').textContent='⏹ Stop'; journal(`Replay ×${x} démarré`,'ok');
   const evts = sessionChargee.events.filter(e=>e.src==='ftms'||e.src==='hr');
   const tBase = evts.length?evts[0].t:0, tDebut = performance.now();
@@ -548,15 +618,16 @@ function arreterReplay(){
 
 /* ===================== Simulateur =====================
    Génère de vraies trames FTMS encodées → repassent par le décodeur réel. */
-let simInterval=null, sim={ count:0, dist:0, t0:0, phase:0 };
+let simInterval=null, sim={ count:0, dist:0, t0:0, phase:0 }, simCible=null;
 function basculerSim(){
+  if (manuel && !etat.simEnCours) basculerManuel();
   if (etat.simEnCours){
     clearInterval(simInterval); etat.simEnCours=false;
     $('btnSim').textContent='Simulateur'; $('barreSim').style.display='none';
     journal('Simulateur arrêté','ok'); return;
   }
   etat.simEnCours=true; sim={ count:0, dist:0, t0:performance.now(), phase:0 };
-  moteur.oublierCompteur(); etat.dernierCount = null;
+  moteur.oublierCompteur(); rythme.oublierCompteur(); combat.oublierCompteur(); envol.oublierCompteur(); etat.dernierCount = null; simCible = null;
   $('btnSim').textContent='⏹ Stop simulateur'; $('barreSim').style.display='flex';
   journal('Simulateur démarré (trames encodées FTMS → décodeur réel)','ok');
   let dernierCoupT = performance.now(), splitCourant = parseInt($('simSplit').value,10);
@@ -565,7 +636,15 @@ function basculerSim(){
     const spm = parseInt($('simSpm').value,10);
     const cible = parseInt($('simSplit').value,10);
     const bruit = parseInt($('simBruit').value,10);
-    if (maintenant-dernierCoupT >= 60000/spm){
+    // Calé sur le battement : coup ~250 ms après chaque battement, bruit = irrégularité × 10 ms.
+    const r = rythme.etat();
+    let coupMaintenant;
+    if ($('simCale').checked && r.phase==='jeu'){
+      if (simCible==null && r.battementsAVenir.length) simCible = r.battementsAVenir[0].t + 0.25 + (Math.random()*2-1)*bruit*0.01;
+      coupMaintenant = simCible!=null && r.t >= simCible;
+      if (coupMaintenant) simCible = null;
+    } else coupMaintenant = maintenant-dernierCoupT >= 60000/spm;
+    if (coupMaintenant){
       dernierCoupT = maintenant; sim.count++;
       splitCourant = cible + (Math.random()*2-1)*bruit;
     }
@@ -595,13 +674,14 @@ setInterval(()=>{
   const facteur = etat.replayEnCours ? parseInt($('vitesseReplay').value,10) : 1;
   horlogeReste += Math.min(1, (maintenant - horlogeDerniere)/1000) * facteur;
   horlogeDerniere = maintenant;
-  while (horlogeReste >= PAS){ moteur.tick(PAS); horlogeReste -= PAS; }   // pas fixe 10 Hz
+  while (horlogeReste >= PAS){ moteur.tick(PAS); combat.tick(PAS); envol.tick(PAS); horlogeReste -= PAS; }   // pas fixe 10 Hz
+  avancerRythme();
 }, 1000/PRM.tickHz);
 
 const NOMS_PHASE = { attente:'attente', echauffement:'échauffement · calibration', round:'poursuite',
   derniereChance:'dernière chance', coda:'coda', echec:'échec', capture:'capture', annule:'run annulée' };
 function surEvenementJeu(e){
-  sons.surEvenement(e);
+  if (!rythmeActif() && !combatActif() && !envolActif()) sons.surEvenement(e);   // un seul mode sonne à la fois
   if (e.type === 'coup') return;
   if (etat.enregistrement) etat.enregistrement.events.push({ t:tRel(), src:'jeu', data:e });
   const msg = {
@@ -733,6 +813,332 @@ $('btnRetry').onclick = ()=>{ sons.deverrouiller(); ecartAffiche = null; moteur.
 // iOS : le son ne peut démarrer qu'après un geste de l'utilisateur.
 document.addEventListener('pointerdown', ()=>sons.deverrouiller(), { once:true });
 
+
+
+
+/* ===================== L'Envol =====================
+   Module pur src/envol.js. Rouge : seulement le kraken qui surgit à gauche. */
+const envol = creerEnvol({ onEvenement: surEvenementEnvol });
+const envolActif = () => ['echauffement','jeu'].includes(envol.etat().phase);
+let messageEnvol = null;
+function surEvenementEnvol(e){
+  if (etat.enregistrement) etat.enregistrement.events.push({ t:tRel(), src:'envol', data:e });
+  if (e.type==='arche' && e.resultat==='passee') sons.jouerA('tick', 0, { gain:1.6 });
+  const son = { vie:'contact', vent:'alarme', arrivee:'coda', calibration:'apparition' }[e.type];
+  if (son) sons.jouer(son);
+  const CAUSES = { arche:'arche heurtée', eau:'tombé à l\'eau', kraken:'rattrapé par le kraken' };
+  const msg = {
+    debut:'Envol : 90 s d\'échauffement (calibration de la VR et de la puissance)',
+    calibration:e.vr!=null && `VR ${fmtSplit(e.vr)}/500 m · puissance de référence ${e.pRef} W · ${e.arches} arches`,
+    segment:e.nom && `${e.nom} · cible ${Math.round(e.pct*100)} % VR${e.vent?' · vent de face':''}`,
+    vent:e.vers && `Vent de face dans 5 s (${e.vers}) : prépare-toi à accélérer`,
+    vie:e.cause && `${CAUSES[e.cause]} · ${e.vies} vie${e.vies>1?'s':''}`,
+    arrivee:e.score!=null && `Arrivée ! ${e.passees} arches, score ${Math.round(e.score)}`,
+    defaite:e.score!=null && `Fin : ${CAUSES[e.cause]} · ${e.passees} arches, score ${Math.round(e.score)}`,
+    annule:'Envol annulé : moins de 8 coups pendant la calibration',
+  }[e.type];
+  if (msg){ journal('Envol · '+msg, ['vie','defaite','annule'].includes(e.type)?'err':'ok'); if (!['segment','calibration','debut'].includes(e.type)) messageEnvol = { texte:msg, t:performance.now() }; }
+  if (e.type==='debut' && !etat.enregistrement) basculerEnregistrement();
+  if (['arrivee','defaite','annule'].includes(e.type)){ if (etat.enregistrement) basculerEnregistrement(); $('btnEnvolExport').disabled=false; }
+}
+function dessineCiel(ts){
+  const c=$('ciel'), ctx=c.getContext('2d'), W=c.width, H=c.height;
+  const k = envol.etat();
+  $('envolPhase').textContent = ({attente:'attente', echauffement:'échauffement · calibration', jeu:'envol', fin:k.issue==='arrivee'?'arrivée':'terminé', annule:'annulé'})[k.phase] + (k.segment?' · '+k.segment.nom:'');
+  $('btnEnvol').textContent = envolActif() ? '■ Recommencer' : '▶ Démarrer l\'envol (10 min)';
+  ctx.fillStyle='#101D30'; ctx.fillRect(0,0,W,H);
+  const haut=40, bas=290, Y = h => haut + (bas-haut)*(0.5 - h/1.0);     // h ∈ [−0,5 ; +0,5]
+  // mer
+  ctx.fillStyle='#18293F'; ctx.fillRect(0,bas,W,H-bas);
+  ctx.strokeStyle='#2D6E8E'; ctx.lineWidth=2;
+  for (let j=0;j<3;j++){ ctx.beginPath(); for (let x=0;x<=W;x+=20){ const y=bas+10+j*14+4*Math.sin(x/60 + ts/700 + j); x?ctx.lineTo(x,y):ctx.moveTo(x,y);} ctx.stroke(); }
+  // ligne d'allure (0)
+  ctx.strokeStyle='rgba(185,174,154,.25)'; ctx.setLineDash([6,8]); ctx.beginPath(); ctx.moveTo(0,Y(0)); ctx.lineTo(W,Y(0)); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle='#B9AE9A'; ctx.font='12px ui-monospace,monospace'; ctx.fillText('allure', 8, Y(0)-6);
+  // progression
+  ctx.fillStyle='#213A5C'; ctx.fillRect(40,14,W-80,4); ctx.fillStyle='#2D6E8E'; ctx.fillRect(40,14,(W-80)*k.progression,4);
+  // vent de face : traits qui filent vers la gauche
+  if (k.vent){ ctx.strokeStyle='rgba(237,228,211,.35)'; ctx.lineWidth=2;
+    for (let j=0;j<14;j++){ const x = W - ((ts/2.2 + j*137) % (W+200)); const y = 50 + (j*53)%220; ctx.beginPath(); ctx.moveTo(x,y); ctx.lineTo(x+70,y); ctx.stroke(); } }
+  // arches : piliers de roche, ouverture ±15 %
+  const x0 = 300, pxs = 34;
+  for (const a of k.arches){
+    const x = x0 + a.dans*pxs; if (x > W+40) continue;
+    const yh = Y(a.centre + k.ouverture), yb = Y(a.centre - k.ouverture);
+    ctx.fillStyle='#2C4565'; ctx.strokeStyle='#B9AE9A'; ctx.lineWidth=2;
+    ctx.fillRect(x-22,haut-30,44,yh-(haut-30)); ctx.strokeRect(x-22,haut-30,44,yh-(haut-30));
+    ctx.fillRect(x-22,yb,44,bas-yb); ctx.strokeRect(x-22,yb,44,bas-yb);
+  }
+  // kraken (rouge) : surgit à gauche quand l'allure baisse
+  if (k.krakenVisible){ const r = 30 + 60*k.proximite;
+    ctx.fillStyle='#C84B31'; ctx.beginPath(); ctx.arc(-20 + 120*k.proximite, bas-10, r, Math.PI, 0); ctx.fill(); }
+  // poisson volant
+  if (k.phase==='jeu' || k.phase==='fin'){
+    const y = Y(Math.max(-0.5, k.altitude)), clign = k.invulnerable && Math.floor(ts/150)%2;
+    if (!clign){ ctx.fillStyle='#EDE4D3'; ctx.beginPath(); ctx.ellipse(x0, y, 26, 10, 0, 0, Math.PI*2); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(x0-22,y); ctx.lineTo(x0-40,y-12); ctx.lineTo(x0-40,y+12); ctx.fill();
+      ctx.fillStyle='#4A9BBF'; ctx.beginPath(); ctx.moveTo(x0-4,y-4); ctx.lineTo(x0-18,y-26); ctx.lineTo(x0+10,y-6); ctx.fill();
+      ctx.fillStyle='#E08A3C'; ctx.beginPath(); ctx.arc(x0+16,y-2,3,0,Math.PI*2); ctx.fill(); }
+  } else { ctx.fillStyle='#B9AE9A'; ctx.font='14px ui-monospace,monospace';
+    ctx.fillText(k.phase==='echauffement' ? `calibration : ${k.coupsCalibration} coups` : 'Connecte le rameur puis démarre l\'envol', 60, 150); }
+  // HUD
+  for (let i=0;i<k.viesMax;i++){ ctx.beginPath(); ctx.arc(W-120+i*30,40,10,0,Math.PI*2); ctx.fillStyle = i<k.vies?'#EDE4D3':'#2C4565'; ctx.fill(); }
+  ctx.textAlign='center'; ctx.font='600 26px system-ui,sans-serif';
+  let bandeau=null, coul='#EDE4D3';
+  if (k.ventAnnonce){ bandeau='VENT DE FACE DANS 5 s'; coul='#E08A3C'; }
+  else if (k.vent && k.cible && k.vitesse < k.cible){ bandeau='VENT DE FACE · accélère'; coul='#E08A3C'; }
+  else if (k.phase==='fin') bandeau = k.issue==='arrivee' ? `ARRIVÉE · score ${Math.round(k.score)}` : `FIN · score ${Math.round(k.score)}`;
+  if (bandeau){ ctx.fillStyle=coul; ctx.fillText(bandeau, W/2, 60); }
+  if (messageEnvol && performance.now()-messageEnvol.t < 2500){ ctx.font='15px system-ui,sans-serif'; ctx.fillStyle='#B9AE9A'; ctx.fillText(messageEnvol.texte, W/2, 328); }
+  ctx.textAlign='left';
+  const d = k.dernierCoup;
+  $('envolInfo').innerHTML = [
+    ['VR', k.vr?fmtSplit(k.vr):'—'], ['cible', k.cible?fmtSplit(500/k.cible):'—'], ['split lissé', fmtSplit(500/(k.vitesse||Infinity))],
+    ['puissance', d?`${d.puissance} W / ${Math.round(d.pCible)} W`:'—'], ['hauteur', d?(d.hauteur>=0?'+':'')+Math.round(d.hauteur*100)+' %':'—'],
+    ['arches', `${k.passees} / ${k.passees+k.heurts}`], ['série', k.serie], ['score', k.score.toFixed(1)],
+    ['kraken', k.ecart==null?'—':Math.round(k.ecart)+' m'],
+  ].map(([a,b])=>`<span>${a} <b>${b}</b></span>`).join('');
+  requestAnimationFrame(dessineCiel);
+}
+requestAnimationFrame(dessineCiel);
+$('btnEnvol').onclick = ()=>{ sons.deverrouiller(); envol.demarrer(); garderEcranAllume(); };
+$('btnEnvolExport').onclick = exporter;
+
+/* ===================== L'Affrontement (combat) =====================
+   Module pur src/combat.js, horloge 10 Hz partagée avec la Poursuite.
+   Le rouge est celui du kraken (sa barre de vie) ; le reste en indigo,
+   teal, ember et écume. */
+const combat = creerCombat({ onEvenement: surEvenementCombat });
+const combatActif = () => ['echauffement','effort','recup','coda'].includes(combat.etat().phase);
+let messageCombat = null;
+function surEvenementCombat(e){
+  if (etat.enregistrement) etat.enregistrement.events.push({ t:tRel(), src:'combat', data:e });
+  const son = { coup:'tick', annonce:'alarme', touche:'contact', esquive:'repit', critique:'cri', etreinteBrisee:'repit', victoire:'coda', defaite:'contact', apparition:'apparition' }[e.type];
+  if (son) sons.jouer(son);
+  const NOMS = { fouet:'fouet', etreinte:'étreinte' };
+  const msg = {
+    debut:'Combat : 90 s d\'échauffement (calibration de la VR et de la puissance)',
+    calibration:e.vr!=null && `VR ${fmtSplit(e.vr)}/500 m sur ${e.coups} coups · puissance de référence ${e.pRef ?? '—'} W`,
+    segment:e.nom && `${e.nom} · cible ${Math.round(e.pct*100)} % VR`,
+    annonce:e.attaque && `Le kraken prépare un ${NOMS[e.attaque]}`,
+    touche:e.cause && `Touché (${NOMS[e.cause]}) · coque ${e.coque}`,
+    esquive:'Esquive ! Brèche ouverte : 3 coups forts',
+    critique:e.bonus!=null && `Coup critique (+${e.bonus} PV)`,
+    brecheManquee:'Brèche manquée',
+    etreinteBrisee:'Étreinte brisée : le kraken est étourdi (dégâts ×2, 6 s)',
+    etreinteSubie:'Étreinte subie',
+    soin:e.coque!=null && `Coque réparée (${e.coque})`,
+    victoire:e.score!=null && `Victoire (${e.segment}) · score ${Math.round(e.score)}`,
+    defaite:e.score!=null && `Défaite · le kraken garde ${Math.round(e.pv)} PV`,
+    fuite:e.score!=null && `Le kraken s'enfuit avec ${Math.round(e.pv)} PV · score ${Math.round(e.score)}`,
+    annule:'Combat annulé : moins de 8 coups pendant la calibration',
+  }[e.type];
+  if (msg){ journal('Combat · '+msg, ['touche','defaite','annule'].includes(e.type)?'err':'ok'); if (e.type!=='segment' && e.type!=='calibration') messageCombat = { texte: msg, t: performance.now() }; }
+  if (e.type === 'debut' && !etat.enregistrement) basculerEnregistrement();
+  if (['victoire','defaite','fuite','annule'].includes(e.type)){
+    if (etat.enregistrement) basculerEnregistrement();
+    $('btnCombatExport').disabled = false;
+  }
+}
+
+function dessineArene(){
+  const c=$('arene'), ctx=c.getContext('2d'), W=c.width, H=c.height;
+  const k = combat.etat();
+  const NOMS_PH = { attente:'attente', echauffement:'échauffement · calibration', effort:'effort', recup:'récup', coda:'coda', fin:'terminé', annule:'annulé' };
+  $('combatPhase').textContent = NOMS_PH[k.phase] + (k.segment ? ' · '+k.segment.nom : '');
+  $('btnCombat').textContent = combatActif() ? '■ Recommencer' : '▶ Démarrer le combat (10 min)';
+  ctx.fillStyle='#101D30'; ctx.fillRect(0,0,W,H);
+  ctx.fillStyle='#213A5C'; ctx.fillRect(40,16,W-80,4);
+  ctx.fillStyle='#2D6E8E'; ctx.fillRect(40,16,(W-80)*k.progression,4);
+
+  // kraken : barre de vie (rouge, réservé au kraken)
+  ctx.font='600 13px system-ui,sans-serif'; ctx.textAlign='left';
+  ctx.fillStyle='#B9AE9A'; ctx.fillText('KRAKEN', 40, 48);
+  ctx.fillStyle='#213A5C'; ctx.fillRect(110,38,420,14);
+  ctx.fillStyle = k.etourdi ? '#E08A3C' : '#C84B31'; ctx.fillRect(110,38,420*k.pv/k.pvMax,14);
+  // coque : 5 pastilles écume
+  ctx.fillStyle='#B9AE9A'; ctx.fillText('COQUE', W-300, 48);
+  for (let i=0;i<k.coqueMax;i++){ ctx.beginPath(); ctx.arc(W-220+i*34,45,11,0,Math.PI*2);
+    ctx.fillStyle = i<k.coque ? '#EDE4D3' : '#2C4565'; ctx.fill(); }
+
+  // allure : 60 % à 130 % VR
+  const g0=40, g1=W-40, gy=150, lo=0.6, hi=1.3;
+  const X = v => g0 + (g1-g0)*Math.min(1,Math.max(0,(v/(k.vRef||1)-lo)/(hi-lo)));
+  ctx.fillStyle='#18293F'; ctx.fillRect(g0,gy-18,g1-g0,36);
+  if (k.vRef){
+    if (k.bandeRecup){ ctx.fillStyle='rgba(45,110,142,.45)'; ctx.fillRect(X(k.bandeRecup[0]),gy-18,X(k.bandeRecup[1])-X(k.bandeRecup[0]),36); }
+    if (k.cible && k.phase!=='recup'){ ctx.fillStyle='rgba(45,110,142,.30)'; ctx.fillRect(X(k.cible),gy-18,g1-X(k.cible),36);
+      ctx.strokeStyle='#E08A3C'; ctx.lineWidth=3; ctx.beginPath(); ctx.moveTo(X(k.cible),gy-26); ctx.lineTo(X(k.cible),gy+26); ctx.stroke(); }
+    ctx.beginPath(); ctx.arc(X(k.vitesse),gy,12,0,Math.PI*2); ctx.fillStyle='#4A9BBF'; ctx.fill();
+    ctx.fillStyle='#B9AE9A'; ctx.font='12px ui-monospace,monospace';
+    for (const p of [0.7,0.8,0.9,1.0,1.1,1.2]){ ctx.fillText(Math.round(p*100)+' %', X(p*k.vRef)-14, gy+40); }
+  } else { ctx.fillStyle='#B9AE9A'; ctx.font='14px ui-monospace,monospace';
+    ctx.fillText(k.phase==='echauffement' ? `calibration : ${k.coupsCalibration} coups` : 'Connecte le rameur puis démarre le combat', g0+12, gy+5); }
+
+  // bandeau d'attaque
+  ctx.textAlign='center'; ctx.font='600 30px system-ui,sans-serif';
+  const a = k.attaque;
+  let bandeau = null, couleur = '#E08A3C';
+  if (a && a.type==='fouet') bandeau = a.etat==='annonce' ? `FOUET dans ${Math.ceil(a.dans)} s · accélère !` : 'FOUET · accélère !';
+  else if (a && a.type==='etreinte') bandeau = a.etat==='annonce' ? `ÉTREINTE dans ${Math.ceil(a.dans)} s · prépare-toi` : `ÉTREINTE · reste régulier ${Math.ceil(a.reste)} s (${a.tenus}/${a.coups})`;
+  else if (k.breche){ bandeau = `BRÈCHE · coups forts ${k.breche.forts}/${k.breche.coups} sur 3`; couleur='#EDE4D3'; }
+  else if (k.etourdi){ bandeau = 'KRAKEN ÉTOURDI · dégâts ×2'; couleur='#EDE4D3'; }
+  else if (k.phase==='recup'){ bandeau = `Récup · reste dans la bande (${Math.round((k.recupProgression||0)*20)}/20 s)`; couleur='#4A9BBF'; }
+  else if (k.phase==='fin'){ bandeau = k.issue==='victoire' ? `VICTOIRE · score ${Math.round(k.score)}` : k.issue==='defaite' ? 'DÉFAITE' : `LE KRAKEN S'ENFUIT · score ${Math.round(k.score)}`; couleur='#EDE4D3'; }
+  if (bandeau){ ctx.fillStyle=couleur; ctx.fillText(bandeau, W/2, 100); }
+  // dernier coup
+  const d = k.dernierCoup;
+  if (d && k.t - d.t < 1.5 && (k.phase==='effort'||k.phase==='coda')){
+    ctx.font='600 20px system-ui,sans-serif';
+    ctx.fillStyle = d.atteint ? '#EDE4D3' : '#5A6B82';
+    ctx.fillText(d.atteint ? `frappe −${d.degat.toFixed(2)} PV${d.fort?' · fort':''}` : 'sous la cible : le kraken récupère', W/2, 230);
+  }
+  if (messageCombat && performance.now()-messageCombat.t < 2500){ ctx.font='15px system-ui,sans-serif'; ctx.fillStyle='#B9AE9A'; ctx.fillText(messageCombat.texte, W/2, 270); }
+  ctx.textAlign='left';
+
+  $('combatInfo').innerHTML = [
+    ['VR', k.vr ? fmtSplit(k.vr) : '—'], ['cible', k.cible ? fmtSplit(500/k.cible) : '—'],
+    ['split lissé', fmtSplit(k.splitLisse)], ['CV', k.cv==null ? '—' : k.cv.toFixed(1)+' %'],
+    ['régularité', k.regularite ? k.regularite.toFixed(2) : '—'],
+    ['PV kraken', Math.round(k.pv)+' / '+k.pvMax], ['réf. puissance', k.pRef ? k.pRef+' W' : '—'],
+  ].map(([a,b])=>`<span>${a} <b>${b}</b></span>`).join('');
+  requestAnimationFrame(dessineArene);
+}
+requestAnimationFrame(dessineArene);
+$('btnCombat').onclick = ()=>{ sons.deverrouiller(); combat.demarrer(); garderEcranAllume(); };
+$('btnCombatExport').onclick = exporter;
+
+/* ===================== Le Chef de nage · gate R1 =====================
+   Module pur src/rythme.js. L'hôte lui donne une horloge précise : avant
+   chaque trame, l'horloge avance jusqu'à l'instant de réception, pour que
+   le jugement ne soit pas quantifié par la boucle de 100 ms. Le métronome
+   est programmé à l'avance sur l'horloge audio. Aucun rouge : il est au kraken. */
+const rythme = creerRythme({ onEvenement: surEvenementRythme });
+let rythmeHorloge = performance.now();
+const rythmeActif = () => rythme.etat().phase === 'jeu';
+function avancerRythme(){
+  const maintenant = performance.now();
+  const facteur = etat.replayEnCours ? parseInt($('vitesseReplay').value,10) : 1;
+  let dt = Math.min(1, (maintenant - rythmeHorloge)/1000) * facteur;
+  rythmeHorloge = maintenant;
+  while (dt > 1e-6){ const d = Math.min(0.1, dt); rythme.tick(d); dt -= d; }
+  programmerMetronome(facteur);
+}
+const battementsProgrammes = new Set();
+function programmerMetronome(facteur){
+  const r = rythme.etat();
+  if (r.phase !== 'jeu') return;
+  for (const b of r.battementsAVenir){
+    if (battementsProgrammes.has(b.i) || b.t - r.t > 0.3*facteur) continue;
+    battementsProgrammes.add(b.i);
+    sons.jouerA('tick', (b.t - r.t)/facteur, { gain: b.i % 4 === 0 ? 1.9 : 1.1 });
+  }
+}
+const COULEURS_VERDICT = { net:'#EDE4D3', juste:'#4A9BBF', large:'#E08A3C', rate:'#5A6B82', manque:'#5A6B82' };
+const NOMS_VERDICT = { net:'NET', juste:'JUSTE', large:'LARGE', rate:'RATÉ', manque:'MANQUÉ' };
+const coupsPiste = [];   // {t (corrigé), verdict} pour la piste
+function surEvenementRythme(e){
+  if (etat.enregistrement) etat.enregistrement.events.push({ t:tRel(), src:'rythme', data:e });
+  if (e.type === 'coup' && e.verdict){
+    const r = rythme.etat();
+    coupsPiste.push({ t: e.t - (r.latence ?? 0), verdict: e.verdict });
+    while (coupsPiste.length > 40) coupsPiste.shift();
+  } else if (e.type === 'coup' && e.calibration) {
+    coupsPiste.push({ t: e.t, verdict: null });
+  }
+  const msg = {
+    debut:'Chef de nage : 30 s de calibration à 22 coups/min, un coup par battement',
+    calibration:e.latence!=null && `Latence calibrée : ${Math.round(e.latence*1000)} ms sur ${e.coups} coups${e.parDefaut?' (trop peu de coups : valeur par défaut)':''}`,
+    passage:`Passage « ${e.nom} » · ${e.spm} coups/min`,
+    fin:e.resume && `Chef de nage terminé : ${e.resume.pctDansJuste} % des battements juste ou net`,
+  }[e.type];
+  if (msg) journal('Rythme · '+msg, 'ok');
+  if (e.type === 'debut'){
+    battementsProgrammes.clear(); coupsPiste.length = 0; $('rythmeBilan').textContent = '';
+    if (!etat.enregistrement) basculerEnregistrement();
+  }
+  if (e.type === 'fin'){
+    if (etat.enregistrement) basculerEnregistrement();
+    $('btnRythmeExport').disabled = false;
+    $('rythmeBilan').textContent = 'Bilan (hors calibration)\n' + e.passages.map(p =>
+      `${p.nom.padEnd(14)} ${String(p.battements).padStart(3)} battements · net ${p.net} · juste ${p.juste} · large ${p.large} · raté ${p.rate} · manqué ${p.manque}`
+      + ` · ${p.pctDansJuste} % juste ou net · |écart| médian ${p.ecartMedian==null?'—':Math.round(p.ecartMedian*1000)+' ms'}, p90 ${p.ecartP90==null?'—':Math.round(p.ecartP90*1000)+' ms'}, biais ${p.biais==null?'—':Math.round(p.biais*1000)+' ms'}`
+    ).join('\n') + `\nLatence retranchée : ${Math.round(e.latence*1000)} ms. Exporte la session et envoie-la : elle fixe les fenêtres définitives.`;
+  }
+}
+
+function dessinePiste(){
+  const c=$('piste'), ctx=c.getContext('2d'), W=c.width, H=c.height;
+  const r = rythme.etat();
+  $('rythmePhase').textContent = r.phase==='jeu' ? (r.calibration ? 'calibration' : (r.passage?.nom ?? '')) + (r.passage ? ` · ${r.passage.spm} coups/min` : '') : r.phase==='fin' ? 'terminé' : 'attente';
+  $('btnRythme').textContent = r.phase==='jeu' ? '■ Recommencer' : '▶ Démarrer (3 min)';
+  ctx.fillStyle='#101D30'; ctx.fillRect(0,0,W,H);
+
+  // progression de la partition
+  ctx.fillStyle='#213A5C'; ctx.fillRect(40,18,W-80,4);
+  ctx.fillStyle='#2D6E8E'; ctx.fillRect(40,18,(W-80)*r.progression,4);
+
+  // pulsation du battement (ember), à gauche
+  const ph = r.phaseBattement;
+  const rayon = ph==null ? 26 : 26 + 22*Math.exp(-ph*6);
+  ctx.beginPath(); ctx.arc(120,150,rayon,0,Math.PI*2);
+  ctx.fillStyle = ph==null ? '#213A5C' : `rgba(224,138,60,${0.25+0.75*Math.exp(-ph*5)})`; ctx.fill();
+
+  // piste : maintenant en x0, temps vers la droite
+  const x0 = 380, ech = 120, tNow = r.t;
+  const X = t => x0 + (t - tNow)*ech;
+  ctx.fillStyle='rgba(45,110,142,.28)'; ctx.fillRect(x0-PRM_RYTHME.juste*ech, 60, 2*PRM_RYTHME.juste*ech, 180);
+  ctx.fillStyle='rgba(237,228,211,.10)'; ctx.fillRect(x0-PRM_RYTHME.net*ech, 60, 2*PRM_RYTHME.net*ech, 180);
+  ctx.strokeStyle='#EDE4D3'; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(x0,56); ctx.lineTo(x0,244); ctx.stroke();
+  // battements à venir et récents (la période suffit à retrouver les précédents)
+  if (r.phase==='jeu' && r.periode){
+    const prochains = r.battementsAVenir;
+    const ref = r.dernierBattement ?? prochains[0] ?? null;
+    if (ref){
+      for (let k=-3; k<8; k++){
+        const t = ref.t + k*r.periode, i = ref.i + k;
+        const x = X(t); if (x<200 || x>W-20) continue;
+        const fort = i % 4 === 0;
+        ctx.strokeStyle = fort ? '#EDE4D3' : '#B9AE9A'; ctx.lineWidth = fort ? 4 : 2;
+        ctx.beginPath(); ctx.moveTo(x, fort?80:100); ctx.lineTo(x, fort?220:200); ctx.stroke();
+      }
+    }
+  }
+  // coups (temps corrigé de la latence) : points colorés par verdict
+  for (const p of coupsPiste){
+    const x = X(p.t); if (x<200 || x>W) continue;
+    ctx.beginPath(); ctx.arc(x,150,9,0,Math.PI*2);
+    ctx.fillStyle = p.verdict ? COULEURS_VERDICT[p.verdict] : '#B9AE9A'; ctx.fill();
+  }
+  // dernier verdict, s'efface en 1 s
+  const v = r.dernierVerdict;
+  if (v && r.t - v.t < 1.2){
+    ctx.globalAlpha = Math.max(0, 1 - (r.t - v.t)/1.2);
+    ctx.fillStyle = COULEURS_VERDICT[v.verdict]; ctx.font = '600 44px system-ui,sans-serif'; ctx.textAlign='center';
+    ctx.fillText(NOMS_VERDICT[v.verdict], 120, 250);
+    ctx.globalAlpha = 1;
+  }
+  // 16 derniers verdicts
+  r.derniers.forEach((d,k)=>{ ctx.fillStyle = COULEURS_VERDICT[d.verdict]; ctx.fillRect(W-40-16*14 + k*14, 34, 10, 10); });
+  ctx.textAlign='left'; ctx.font='14px ui-monospace,monospace'; ctx.fillStyle='#B9AE9A';
+  if (r.calibration) ctx.fillText(`calibration : ${r.coupsCalibration} coups mesurés`, 40, 50);
+  else if (r.derive) ctx.fillText(r.derive==='avance' ? 'tu es en avance' : r.derive==='retard' ? 'tu es en retard' : 'calé', 40, 50);
+
+  const st = r.stats;
+  $('rythmeInfo').innerHTML = [
+    ['latence', r.latence==null ? '—' : Math.round(r.latence*1000)+' ms'],
+    ['ta cadence', r.pll ? r.pll.spm.toFixed(1)+' /min' : '—'],
+    ['battements', st.battements], ['juste ou net', st.battements ? st.pctDansJuste+' %' : '—'],
+    ['|écart| médian', st.ecartMedian==null ? '—' : Math.round(st.ecartMedian*1000)+' ms'],
+    ['puissance de réf.', r.referencePuissance==null ? '—' : Math.round(r.referencePuissance)+' W'],
+    ['dernier coup', r.derniers.length ? (r.derniers.at(-1).nuance ?? '—') : '—'],
+  ].map(([k,v])=>`<span>${k} <b>${v}</b></span>`).join('');
+  requestAnimationFrame(dessinePiste);
+}
+requestAnimationFrame(dessinePiste);
+$('btnRythme').onclick = ()=>{ sons.deverrouiller(); avancerRythme(); rythme.demarrer(); garderEcranAllume(); };
+$('btnRythmeExport').onclick = exporter;
+
 /* ===================== Banc d'écoute =====================
    Chaque son à la demande, le cœur piloté à la main (proximité, tendance),
    le tick à une cadence choisie. Le banc prend la main sur le cœur tant qu'il est ouvert. */
@@ -760,6 +1166,55 @@ $('coeurBanc').onchange = majCoeurBanc;
 $('volume').oninput = e=>sons.reglerVolume(+e.target.value);
 $('sonsActifs').onchange = e=>sons.activer(e.target.checked);
 
+
+
+/* ===================== Rame à la main =====================
+   Pour tester sans rameur : chaque clic (ou barre d'espace) est un coup.
+   La durée d'appui règle la force : puissance × 0,75 à × 1,45, et le split
+   du coup suit la puissance au cube (comme sur le rameur). Trames FTMS
+   encodées à 5 Hz → vrai décodeur ; 5 s sans coup → machine à l'arrêt. */
+let manuel = null;
+function basculerManuel(){
+  if (manuel){
+    clearInterval(manuel.timer); manuel = null;
+    $('btnManuel').textContent='Rame à la main'; $('barreManuel').style.display='none';
+    journal('Rame à la main arrêtée','ok'); return;
+  }
+  if (etat.simEnCours) basculerSim();
+  manuel = { count:0, dist:0, t0:performance.now(), tDernier:null, spm:0, split:null, puissance:0, appui:null };
+  moteur.oublierCompteur(); rythme.oublierCompteur(); combat.oublierCompteur(); envol.oublierCompteur(); etat.dernierCount = null;
+  $('btnManuel').textContent='⏹ Arrêter la rame à la main'; $('barreManuel').style.display='flex';
+  journal('Rame à la main : un clic ou la barre d\'espace = un coup','ok');
+  manuel.timer = setInterval(()=>{
+    const m = manuel, maintenant = performance.now();
+    const arret = m.tDernier==null || maintenant - m.tDernier > 5000;
+    if (m.split && !arret) m.dist += 500/m.split*0.2;
+    const dv = encodeRowerData({ strokeRate: arret?0:m.spm, strokeCount:m.count, totalDistance:Math.round(m.dist),
+      instPace: arret||!m.split ? 0xFFFF : Math.round(m.split), instPower: arret?0:m.puissance,
+      elapsedTime: Math.round((maintenant-m.t0)/1000) });
+    pipelineRameur(tRel(), dv);
+  }, 200);
+}
+function coupManuel(dureeAppui){
+  const m = manuel; if (!m) return;
+  const maintenant = performance.now();
+  const force = 0.75 + 0.70*Math.min(1, Math.max(0, dureeAppui)/0.9);      // ratio de puissance
+  const base = +$('manSplit').value;
+  m.split = base / Math.cbrt(force);
+  m.puissance = Math.round(2.8/Math.pow(m.split/500,3));
+  if (m.tDernier!=null && maintenant-m.tDernier < 5000) m.spm = Math.round(2*60000/(maintenant-m.tDernier))/2;
+  m.tDernier = maintenant; m.count++;
+  $('manDernier').textContent = `${Math.round(force*100)} % · ${fmtSplit(m.split)} · ${m.puissance} W`;
+  sons.deverrouiller();
+}
+const pad = $('padCoup');
+pad.addEventListener('pointerdown', e=>{ e.preventDefault(); if (manuel) manuel.appui = performance.now(); });
+const relacher = ()=>{ if (manuel && manuel.appui!=null){ coupManuel((performance.now()-manuel.appui)/1000); manuel.appui=null; } };
+pad.addEventListener('pointerup', relacher); pad.addEventListener('pointerleave', relacher);
+document.addEventListener('keydown', e=>{ if (manuel && e.code==='Space' && !e.repeat){ e.preventDefault(); manuel.appui = performance.now(); } });
+document.addEventListener('keyup', e=>{ if (manuel && e.code==='Space'){ e.preventDefault(); relacher(); } });
+$('btnManuel').onclick = basculerManuel;
+$('manSplit').oninput = e=>$('manSplitVal').textContent=fmtSplit(+e.target.value);
 
 /* ===================== Câblage UI ===================== */
 $('btnFtms').onclick = connecterFtms;

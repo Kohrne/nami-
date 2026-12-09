@@ -213,6 +213,8 @@ export function creerMixeur(reglages = REGLAGES_SONS) {
   }
 
   function jouer(nom) { if (ctx && actif && SONS[nom]) SONS[nom](ctx, maitre, ctx.currentTime + 0.01); }
+  // Son programmé dans `delai` secondes, à l'horloge audio (métronome du Chef de nage).
+  function jouerA(nom, delai, options) { if (ctx && actif && SONS[nom]) SONS[nom](ctx, maitre, ctx.currentTime + Math.max(0.005, delai), options); }
 
   // Événements du moteur → sons (§9).
   function surEvenement(e) {
@@ -244,7 +246,7 @@ export function creerMixeur(reglages = REGLAGES_SONS) {
   }
 
   return {
-    deverrouiller, surEvenement, suivre, phaseCoeur, jouer,
+    deverrouiller, surEvenement, suivre, phaseCoeur, jouer, jouerA,
     reglerVolume: v => { R.volume = v; if (maitre) maitre.gain.value = v; },
     activer: on => { actif = on; },
     get actif() { return actif; },
