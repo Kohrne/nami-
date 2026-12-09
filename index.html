@@ -126,11 +126,18 @@
   </label>
   <button id="btnReplay" disabled>▶ Rejouer</button>
   <button id="btnSim">Simulateur</button>
+  <button id="btnManuel">Rame à la main</button>
   <label class="ctl">Lissage
     <select id="fenetreLissage"><option>3</option><option selected>4</option><option>5</option></select> coups
   </label>
 </div>
 
+<div class="barre" id="barreManuel" style="display:none">
+  <button class="principal" id="padCoup" style="padding:22px 46px;font-size:18px;touch-action:none;user-select:none">Coup</button>
+  <span class="ctl" style="max-width:420px">Clique (ou barre d'espace) pour chaque coup de rame. Plus tu tiens appuyé, plus le coup est fort : appui bref ≈ 75 %, ~0,45 s ≈ 100 %, 0,9 s et plus ≈ 145 % de puissance.</span>
+  <label class="ctl">Allure de base <input type="range" id="manSplit" min="95" max="200" value="160"> <b id="manSplitVal">2:40</b></label>
+  <span class="ctl">dernier coup <b id="manDernier">—</b></span>
+</div>
 <div class="barre" id="barreSim" style="display:none">
   <label class="ctl">SPM sim <input type="range" id="simSpm" min="16" max="32" value="24"> <b id="simSpmVal">24</b></label>
   <label class="ctl">Split cible <input type="range" id="simSplit" min="95" max="180" value="125"> <b id="simSplitVal">2:05</b></label>
@@ -613,6 +620,7 @@ function arreterReplay(){
    Génère de vraies trames FTMS encodées → repassent par le décodeur réel. */
 let simInterval=null, sim={ count:0, dist:0, t0:0, phase:0 }, simCible=null;
 function basculerSim(){
+  if (manuel && !etat.simEnCours) basculerManuel();
   if (etat.simEnCours){
     clearInterval(simInterval); etat.simEnCours=false;
     $('btnSim').textContent='Simulateur'; $('barreSim').style.display='none';
@@ -1158,6 +1166,55 @@ $('coeurBanc').onchange = majCoeurBanc;
 $('volume').oninput = e=>sons.reglerVolume(+e.target.value);
 $('sonsActifs').onchange = e=>sons.activer(e.target.checked);
 
+
+
+/* ===================== Rame à la main =====================
+   Pour tester sans rameur : chaque clic (ou barre d'espace) est un coup.
+   La durée d'appui règle la force : puissance × 0,75 à × 1,45, et le split
+   du coup suit la puissance au cube (comme sur le rameur). Trames FTMS
+   encodées à 5 Hz → vrai décodeur ; 5 s sans coup → machine à l'arrêt. */
+let manuel = null;
+function basculerManuel(){
+  if (manuel){
+    clearInterval(manuel.timer); manuel = null;
+    $('btnManuel').textContent='Rame à la main'; $('barreManuel').style.display='none';
+    journal('Rame à la main arrêtée','ok'); return;
+  }
+  if (etat.simEnCours) basculerSim();
+  manuel = { count:0, dist:0, t0:performance.now(), tDernier:null, spm:0, split:null, puissance:0, appui:null };
+  moteur.oublierCompteur(); rythme.oublierCompteur(); combat.oublierCompteur(); envol.oublierCompteur(); etat.dernierCount = null;
+  $('btnManuel').textContent='⏹ Arrêter la rame à la main'; $('barreManuel').style.display='flex';
+  journal('Rame à la main : un clic ou la barre d\'espace = un coup','ok');
+  manuel.timer = setInterval(()=>{
+    const m = manuel, maintenant = performance.now();
+    const arret = m.tDernier==null || maintenant - m.tDernier > 5000;
+    if (m.split && !arret) m.dist += 500/m.split*0.2;
+    const dv = encodeRowerData({ strokeRate: arret?0:m.spm, strokeCount:m.count, totalDistance:Math.round(m.dist),
+      instPace: arret||!m.split ? 0xFFFF : Math.round(m.split), instPower: arret?0:m.puissance,
+      elapsedTime: Math.round((maintenant-m.t0)/1000) });
+    pipelineRameur(tRel(), dv);
+  }, 200);
+}
+function coupManuel(dureeAppui){
+  const m = manuel; if (!m) return;
+  const maintenant = performance.now();
+  const force = 0.75 + 0.70*Math.min(1, Math.max(0, dureeAppui)/0.9);      // ratio de puissance
+  const base = +$('manSplit').value;
+  m.split = base / Math.cbrt(force);
+  m.puissance = Math.round(2.8/Math.pow(m.split/500,3));
+  if (m.tDernier!=null && maintenant-m.tDernier < 5000) m.spm = Math.round(2*60000/(maintenant-m.tDernier))/2;
+  m.tDernier = maintenant; m.count++;
+  $('manDernier').textContent = `${Math.round(force*100)} % · ${fmtSplit(m.split)} · ${m.puissance} W`;
+  sons.deverrouiller();
+}
+const pad = $('padCoup');
+pad.addEventListener('pointerdown', e=>{ e.preventDefault(); if (manuel) manuel.appui = performance.now(); });
+const relacher = ()=>{ if (manuel && manuel.appui!=null){ coupManuel((performance.now()-manuel.appui)/1000); manuel.appui=null; } };
+pad.addEventListener('pointerup', relacher); pad.addEventListener('pointerleave', relacher);
+document.addEventListener('keydown', e=>{ if (manuel && e.code==='Space' && !e.repeat){ e.preventDefault(); manuel.appui = performance.now(); } });
+document.addEventListener('keyup', e=>{ if (manuel && e.code==='Space'){ e.preventDefault(); relacher(); } });
+$('btnManuel').onclick = basculerManuel;
+$('manSplit').oninput = e=>$('manSplitVal').textContent=fmtSplit(+e.target.value);
 
 /* ===================== Câblage UI ===================== */
 $('btnFtms').onclick = connecterFtms;

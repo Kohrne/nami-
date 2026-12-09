@@ -43,6 +43,10 @@ Le replay accéléré accélère aussi l'horloge du jeu.
 
 Sans rameur : le simulateur, case « calé sur le battement » cochée, rame ~250 ms après chaque battement (bruit = irrégularité × 10 ms).
 
+## Tester sans rameur
+
+« Rame à la main » : chaque clic sur « Coup » (ou la barre d'espace) envoie un coup au décodeur, avec des trames FTMS à 5 Hz comme le vrai rameur. La durée d'appui règle la force (appui bref ≈ 75 % de puissance, ~0,45 s ≈ 100 %, 0,9 s ≈ 145 %), et le split du coup suit la puissance au cube. Le curseur règle l'allure de base. Après 5 s sans coup, la machine passe à l'arrêt. Tous les modes fonctionnent ainsi.
+
 ## Version autonome (sans serveur)
 
 `npm run autonome` produit `dist/nami.html`, la console en un seul fichier (modules inlinés). Elle s'ouvre directement dans Chrome ou Edge (double-clic) et peut être déposée telle quelle sur n'importe quel hébergement HTTPS pour Bluefy.
