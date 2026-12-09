@@ -213,3 +213,72 @@ export function politiqueProfil(pr, { vrEchauffement = 160 } = {}) {
     return { split: s, spm: e.phase === 'recup' ? 20 : 26 };
   };
 }
+
+/* ---------- L'Envol ---------- */
+import { creerEnvol } from './envol.js';
+
+/* Partie en boucle fermée générique (combat, envol) : voir jouerCombat. */
+export function jouerBoucle(fabrique, { politique, graine = 3, dureeMax = 700 } = {}) {
+  let x = graine >>> 0;
+  const alea = () => { x = (x * 1664525 + 1013904223) >>> 0; return x / 2 ** 32; };
+  const m = fabrique();
+  const dt = 0.2;
+  let t = 0, count = 0, dist = 0, prochain = 0.5, pace = 0xFFFF, spm = 0, puissance = 0;
+  m.trame({ strokeCount: 0, instPace: 0xFFFF, strokeRate: 0 });
+  m.demarrer();
+  while (t < dureeMax) {
+    const e = m.etat();
+    if (e.phase === 'fin' || e.phase === 'annule') break;
+    if (t >= prochain) {
+      const d = politique(e, alea);
+      if (d) { count++; pace = Math.round(d.split); spm = d.spm ?? 24; puissance = Math.round(2.8 / Math.pow(d.split / 500, 3)); prochain = t + 60 / spm; }
+      else { pace = 0xFFFF; spm = 0; prochain = t + 1; }
+    }
+    if (pace !== 0xFFFF) dist += 500 / pace * dt;
+    m.trame(parseRowerData(encodeRowerData({ strokeRate: spm, strokeCount: count, totalDistance: Math.round(dist),
+      instPace: pace, instPower: pace === 0xFFFF ? 0 : puissance, elapsedTime: Math.round(t) })).fields);
+    m.tick(dt / 2); m.tick(dt / 2);
+    t += dt;
+  }
+  return { moteur: m, evenements: m.evenements(), etat: m.etat() };
+}
+
+export const jouerEnvol = ({ prm, ...o } = {}) => jouerBoucle(() => creerEnvol({ prm }), o);
+
+/* Rejoue une session enregistrée dans L'Envol (temps virtuel, 10 Hz). */
+export function rejouerEnvol(session, { prm, tickMs = 100 } = {}) {
+  const trames = session.events.filter(e => e.src === 'ftms');
+  const m = creerEnvol({ prm });
+  const t0 = trames[0].t, fin = trames[trames.length - 1].t - t0;
+  let i = 0, demarre = false;
+  for (let T = 0; T <= fin + tickMs; T += tickMs) {
+    while (i < trames.length && trames[i].t - t0 <= T) { m.trame(parseRowerData(hexVersDataView(trames[i].raw)).fields || {}); i++; }
+    if (!demarre && T >= tickMs) { m.demarrer(); demarre = true; }
+    m.tick(tickMs / 1000);
+  }
+  return { moteur: m, evenements: m.evenements() };
+}
+
+/* Profils L'Envol. vise : règle la puissance du coup sur l'arche qui arrive ;
+   allure : multiplicateur de la vitesse cible ; bruit : écart-type relatif du split. */
+export const PROFILS_ENVOL = {
+  pilote: { vise: true, allure: 1.0, bruit: 0.012 },
+  approximatif: { vise: true, allure: 1.0, bruit: 0.03 },
+  regulier: { vise: false, allure: 1.0, bruit: 0.012 },       // tient l'allure, ignore les arches
+  brute: { vise: false, allure: 1.10, bruit: 0.05 },          // tire fort partout
+  paresseux: { vise: true, allure: 0.97, bruit: 0.012 },      // vise, mais 3 % sous l'allure : passe les arches, le kraken le rattrape
+};
+
+export function politiqueEnvol(pr, { vrEchauffement = 160 } = {}) {
+  return (e, alea) => {
+    if (e.phase === 'echauffement' || !e.vRef) return { split: vrEchauffement * (1 + 0.012 * gauss(alea)), spm: 22 };
+    let h = 0;
+    if (pr.vise) {
+      const a = e.arches.find(a => a.dans >= 0.4);
+      if (a) h = a.centre + 0.02;                // compense l'affaissement
+    }
+    // puissance visée = Pcible × (1 + h)  ⇔  vitesse = cible × allure × (1 + h)^(1/3)
+    const v = e.cible * pr.allure * Math.cbrt(1 + h);
+    return { split: 500 / v * (1 + pr.bruit * gauss(alea)), spm: e.vent ? 26 : 22 };
+  };
+}

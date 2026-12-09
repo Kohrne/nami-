@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Nami · Poursuite, Affrontement, Chef de nage</title>
+<title>Nami · Poursuite, Envol, Affrontement, Chef de nage</title>
 <style>
   :root{
     --nuit:#101D30; --indigo:#213A5C; --panneau:#18293F; --liseret:#2C4565;
@@ -79,6 +79,13 @@
   #jauge{width:100%;height:auto;aspect-ratio:1200/300;display:block;border-radius:8px;background:var(--nuit)}
   #jeuDebug{font:12px var(--mono);color:var(--ecume-2);margin-top:8px;display:flex;gap:6px 18px;flex-wrap:wrap}
   #jeuDebug b{color:var(--ecume);font-weight:600}
+  /* L'Envol */
+  #envol{background:var(--panneau);border:1px solid var(--liseret);border-radius:10px;padding:12px 14px;margin-bottom:14px}
+  #envol h2{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--ecume-2);margin-bottom:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  #envol h2 .phase{color:var(--ecume);letter-spacing:.08em}
+  #ciel{width:100%;height:auto;aspect-ratio:1200/340;display:block;border-radius:8px;background:var(--nuit)}
+  #envolInfo{font:12px var(--mono);color:var(--ecume-2);margin-top:8px;display:flex;gap:6px 18px;flex-wrap:wrap}
+  #envolInfo b{color:var(--ecume);font-weight:600}
   /* L'Affrontement (combat) */
   #combat{background:var(--panneau);border:1px solid var(--liseret);border-radius:10px;padding:12px 14px;margin-bottom:14px}
   #combat h2{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--ecume-2);margin-bottom:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
@@ -130,6 +137,18 @@
   <label class="ctl"><input type="checkbox" id="simCale" checked> calé sur le battement du Chef de nage</label>
   <label class="ctl">Irrégularité <input type="range" id="simBruit" min="0" max="20" value="4"> <b id="simBruitVal">±4 s</b></label>
 </div>
+
+<section id="envol">
+  <h2>L'Envol <span class="phase" id="envolPhase">attente</span>
+    <button class="principal" id="btnEnvol">▶ Démarrer l'envol (10 min)</button>
+    <button id="btnEnvolExport" disabled>Exporter la session</button></h2>
+  <canvas id="ciel" width="1200" height="340"></canvas>
+  <div id="envolInfo"></div>
+  <details class="aide" style="margin-top:8px">
+    <summary>Comment jouer</summary>
+    <p>90 s d'échauffement calibrent ta VR et ta puissance de référence. Ensuite, chaque coup fait bondir le poisson à une hauteur donnée par sa puissance : à l'allure cible, il reste au milieu ; un coup plus appuyé le fait monter, un coup plus léger le fait descendre. Passe dans l'ouverture des arches (les deux suivantes sont visibles). Le vent de face annonce les efforts : accélère, sinon le kraken, invisible tant que ton allure est bonne, se rapproche. 3 vies : une arche heurtée, une chute à l'eau (5 s sans coup) ou le kraken en coûtent une.</p>
+  </details>
+</section>
 
 <section id="combat">
   <h2>L'Affrontement <span class="phase" id="combatPhase">attente</span>
@@ -240,6 +259,7 @@ import { creerMoteur, PRM, PROGRAMME } from './src/moteur.js';
 import { creerMixeur, SONS, REGLAGES_SONS } from './src/sons.js';
 import { creerRythme, PARTITION_R1, PRM_RYTHME } from './src/rythme.js';
 import { creerCombat, PRM_COMBAT } from './src/combat.js';
+import { creerEnvol } from './src/envol.js';
 
 /* ===================== État & utilitaires ===================== */
 const $ = id => document.getElementById(id);
@@ -339,7 +359,7 @@ function pipelineRameur(tMs, dv){
              cv:etat.cv!=null?+etat.cv.toFixed(2):null, coup } });
   }
 
-  if (!r.error){ moteur.trame(f); combat.trame(f); avancerRythme(); rythme.trame(f); }  // les moteurs suivent l'entrée en continu
+  if (!r.error){ moteur.trame(f); combat.trame(f); envol.trame(f); avancerRythme(); rythme.trame(f); }  // les moteurs suivent l'entrée en continu
   majTuiles(f); majStats(); majTrames(dv,r,f);
   etat.histo.push({ t:tMs, inst:paceValide?f.instPace:null, lisse:etat.splitLisse, coup });
   while (etat.histo.length && tMs-etat.histo[0].t>120000) etat.histo.shift();
@@ -569,7 +589,7 @@ function rejouer(){
   const x = parseInt($('vitesseReplay').value,10);
   etat.replayEnCours = true; etat.position = 0; etat.splits = []; etat.splitLisse = null;
   etat.dernierCount = null; etat.tDerniereTrame = null; etat.tDernierCoup = null;
-  moteur.oublierCompteur(); rythme.oublierCompteur(); combat.oublierCompteur();
+  moteur.oublierCompteur(); rythme.oublierCompteur(); combat.oublierCompteur(); envol.oublierCompteur();
   $('btnReplay').textContent='⏹ Stop'; journal(`Replay ×${x} démarré`,'ok');
   const evts = sessionChargee.events.filter(e=>e.src==='ftms'||e.src==='hr');
   const tBase = evts.length?evts[0].t:0, tDebut = performance.now();
@@ -599,7 +619,7 @@ function basculerSim(){
     journal('Simulateur arrêté','ok'); return;
   }
   etat.simEnCours=true; sim={ count:0, dist:0, t0:performance.now(), phase:0 };
-  moteur.oublierCompteur(); rythme.oublierCompteur(); combat.oublierCompteur(); etat.dernierCount = null; simCible = null;
+  moteur.oublierCompteur(); rythme.oublierCompteur(); combat.oublierCompteur(); envol.oublierCompteur(); etat.dernierCount = null; simCible = null;
   $('btnSim').textContent='⏹ Stop simulateur'; $('barreSim').style.display='flex';
   journal('Simulateur démarré (trames encodées FTMS → décodeur réel)','ok');
   let dernierCoupT = performance.now(), splitCourant = parseInt($('simSplit').value,10);
@@ -646,14 +666,14 @@ setInterval(()=>{
   const facteur = etat.replayEnCours ? parseInt($('vitesseReplay').value,10) : 1;
   horlogeReste += Math.min(1, (maintenant - horlogeDerniere)/1000) * facteur;
   horlogeDerniere = maintenant;
-  while (horlogeReste >= PAS){ moteur.tick(PAS); combat.tick(PAS); horlogeReste -= PAS; }   // pas fixe 10 Hz
+  while (horlogeReste >= PAS){ moteur.tick(PAS); combat.tick(PAS); envol.tick(PAS); horlogeReste -= PAS; }   // pas fixe 10 Hz
   avancerRythme();
 }, 1000/PRM.tickHz);
 
 const NOMS_PHASE = { attente:'attente', echauffement:'échauffement · calibration', round:'poursuite',
   derniereChance:'dernière chance', coda:'coda', echec:'échec', capture:'capture', annule:'run annulée' };
 function surEvenementJeu(e){
-  if (!rythmeActif() && !combatActif()) sons.surEvenement(e);   // un seul mode sonne à la fois
+  if (!rythmeActif() && !combatActif() && !envolActif()) sons.surEvenement(e);   // un seul mode sonne à la fois
   if (e.type === 'coup') return;
   if (etat.enregistrement) etat.enregistrement.events.push({ t:tRel(), src:'jeu', data:e });
   const msg = {
@@ -786,6 +806,95 @@ $('btnRetry').onclick = ()=>{ sons.deverrouiller(); ecartAffiche = null; moteur.
 document.addEventListener('pointerdown', ()=>sons.deverrouiller(), { once:true });
 
 
+
+
+/* ===================== L'Envol =====================
+   Module pur src/envol.js. Rouge : seulement le kraken qui surgit à gauche. */
+const envol = creerEnvol({ onEvenement: surEvenementEnvol });
+const envolActif = () => ['echauffement','jeu'].includes(envol.etat().phase);
+let messageEnvol = null;
+function surEvenementEnvol(e){
+  if (etat.enregistrement) etat.enregistrement.events.push({ t:tRel(), src:'envol', data:e });
+  if (e.type==='arche' && e.resultat==='passee') sons.jouerA('tick', 0, { gain:1.6 });
+  const son = { vie:'contact', vent:'alarme', arrivee:'coda', calibration:'apparition' }[e.type];
+  if (son) sons.jouer(son);
+  const CAUSES = { arche:'arche heurtée', eau:'tombé à l\'eau', kraken:'rattrapé par le kraken' };
+  const msg = {
+    debut:'Envol : 90 s d\'échauffement (calibration de la VR et de la puissance)',
+    calibration:e.vr!=null && `VR ${fmtSplit(e.vr)}/500 m · puissance de référence ${e.pRef} W · ${e.arches} arches`,
+    segment:e.nom && `${e.nom} · cible ${Math.round(e.pct*100)} % VR${e.vent?' · vent de face':''}`,
+    vent:e.vers && `Vent de face dans 5 s (${e.vers}) : prépare-toi à accélérer`,
+    vie:e.cause && `${CAUSES[e.cause]} · ${e.vies} vie${e.vies>1?'s':''}`,
+    arrivee:e.score!=null && `Arrivée ! ${e.passees} arches, score ${Math.round(e.score)}`,
+    defaite:e.score!=null && `Fin : ${CAUSES[e.cause]} · ${e.passees} arches, score ${Math.round(e.score)}`,
+    annule:'Envol annulé : moins de 8 coups pendant la calibration',
+  }[e.type];
+  if (msg){ journal('Envol · '+msg, ['vie','defaite','annule'].includes(e.type)?'err':'ok'); if (!['segment','calibration','debut'].includes(e.type)) messageEnvol = { texte:msg, t:performance.now() }; }
+  if (e.type==='debut' && !etat.enregistrement) basculerEnregistrement();
+  if (['arrivee','defaite','annule'].includes(e.type)){ if (etat.enregistrement) basculerEnregistrement(); $('btnEnvolExport').disabled=false; }
+}
+function dessineCiel(ts){
+  const c=$('ciel'), ctx=c.getContext('2d'), W=c.width, H=c.height;
+  const k = envol.etat();
+  $('envolPhase').textContent = ({attente:'attente', echauffement:'échauffement · calibration', jeu:'envol', fin:k.issue==='arrivee'?'arrivée':'terminé', annule:'annulé'})[k.phase] + (k.segment?' · '+k.segment.nom:'');
+  $('btnEnvol').textContent = envolActif() ? '■ Recommencer' : '▶ Démarrer l\'envol (10 min)';
+  ctx.fillStyle='#101D30'; ctx.fillRect(0,0,W,H);
+  const haut=40, bas=290, Y = h => haut + (bas-haut)*(0.5 - h/1.0);     // h ∈ [−0,5 ; +0,5]
+  // mer
+  ctx.fillStyle='#18293F'; ctx.fillRect(0,bas,W,H-bas);
+  ctx.strokeStyle='#2D6E8E'; ctx.lineWidth=2;
+  for (let j=0;j<3;j++){ ctx.beginPath(); for (let x=0;x<=W;x+=20){ const y=bas+10+j*14+4*Math.sin(x/60 + ts/700 + j); x?ctx.lineTo(x,y):ctx.moveTo(x,y);} ctx.stroke(); }
+  // ligne d'allure (0)
+  ctx.strokeStyle='rgba(185,174,154,.25)'; ctx.setLineDash([6,8]); ctx.beginPath(); ctx.moveTo(0,Y(0)); ctx.lineTo(W,Y(0)); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle='#B9AE9A'; ctx.font='12px ui-monospace,monospace'; ctx.fillText('allure', 8, Y(0)-6);
+  // progression
+  ctx.fillStyle='#213A5C'; ctx.fillRect(40,14,W-80,4); ctx.fillStyle='#2D6E8E'; ctx.fillRect(40,14,(W-80)*k.progression,4);
+  // vent de face : traits qui filent vers la gauche
+  if (k.vent){ ctx.strokeStyle='rgba(237,228,211,.35)'; ctx.lineWidth=2;
+    for (let j=0;j<14;j++){ const x = W - ((ts/2.2 + j*137) % (W+200)); const y = 50 + (j*53)%220; ctx.beginPath(); ctx.moveTo(x,y); ctx.lineTo(x+70,y); ctx.stroke(); } }
+  // arches : piliers de roche, ouverture ±15 %
+  const x0 = 300, pxs = 34;
+  for (const a of k.arches){
+    const x = x0 + a.dans*pxs; if (x > W+40) continue;
+    const yh = Y(a.centre + k.ouverture), yb = Y(a.centre - k.ouverture);
+    ctx.fillStyle='#2C4565'; ctx.strokeStyle='#B9AE9A'; ctx.lineWidth=2;
+    ctx.fillRect(x-22,haut-30,44,yh-(haut-30)); ctx.strokeRect(x-22,haut-30,44,yh-(haut-30));
+    ctx.fillRect(x-22,yb,44,bas-yb); ctx.strokeRect(x-22,yb,44,bas-yb);
+  }
+  // kraken (rouge) : surgit à gauche quand l'allure baisse
+  if (k.krakenVisible){ const r = 30 + 60*k.proximite;
+    ctx.fillStyle='#C84B31'; ctx.beginPath(); ctx.arc(-20 + 120*k.proximite, bas-10, r, Math.PI, 0); ctx.fill(); }
+  // poisson volant
+  if (k.phase==='jeu' || k.phase==='fin'){
+    const y = Y(Math.max(-0.5, k.altitude)), clign = k.invulnerable && Math.floor(ts/150)%2;
+    if (!clign){ ctx.fillStyle='#EDE4D3'; ctx.beginPath(); ctx.ellipse(x0, y, 26, 10, 0, 0, Math.PI*2); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(x0-22,y); ctx.lineTo(x0-40,y-12); ctx.lineTo(x0-40,y+12); ctx.fill();
+      ctx.fillStyle='#4A9BBF'; ctx.beginPath(); ctx.moveTo(x0-4,y-4); ctx.lineTo(x0-18,y-26); ctx.lineTo(x0+10,y-6); ctx.fill();
+      ctx.fillStyle='#E08A3C'; ctx.beginPath(); ctx.arc(x0+16,y-2,3,0,Math.PI*2); ctx.fill(); }
+  } else { ctx.fillStyle='#B9AE9A'; ctx.font='14px ui-monospace,monospace';
+    ctx.fillText(k.phase==='echauffement' ? `calibration : ${k.coupsCalibration} coups` : 'Connecte le rameur puis démarre l\'envol', 60, 150); }
+  // HUD
+  for (let i=0;i<k.viesMax;i++){ ctx.beginPath(); ctx.arc(W-120+i*30,40,10,0,Math.PI*2); ctx.fillStyle = i<k.vies?'#EDE4D3':'#2C4565'; ctx.fill(); }
+  ctx.textAlign='center'; ctx.font='600 26px system-ui,sans-serif';
+  let bandeau=null, coul='#EDE4D3';
+  if (k.ventAnnonce){ bandeau='VENT DE FACE DANS 5 s'; coul='#E08A3C'; }
+  else if (k.vent && k.cible && k.vitesse < k.cible){ bandeau='VENT DE FACE · accélère'; coul='#E08A3C'; }
+  else if (k.phase==='fin') bandeau = k.issue==='arrivee' ? `ARRIVÉE · score ${Math.round(k.score)}` : `FIN · score ${Math.round(k.score)}`;
+  if (bandeau){ ctx.fillStyle=coul; ctx.fillText(bandeau, W/2, 60); }
+  if (messageEnvol && performance.now()-messageEnvol.t < 2500){ ctx.font='15px system-ui,sans-serif'; ctx.fillStyle='#B9AE9A'; ctx.fillText(messageEnvol.texte, W/2, 328); }
+  ctx.textAlign='left';
+  const d = k.dernierCoup;
+  $('envolInfo').innerHTML = [
+    ['VR', k.vr?fmtSplit(k.vr):'—'], ['cible', k.cible?fmtSplit(500/k.cible):'—'], ['split lissé', fmtSplit(500/(k.vitesse||Infinity))],
+    ['puissance', d?`${d.puissance} W / ${Math.round(d.pCible)} W`:'—'], ['hauteur', d?(d.hauteur>=0?'+':'')+Math.round(d.hauteur*100)+' %':'—'],
+    ['arches', `${k.passees} / ${k.passees+k.heurts}`], ['série', k.serie], ['score', k.score.toFixed(1)],
+    ['kraken', k.ecart==null?'—':Math.round(k.ecart)+' m'],
+  ].map(([a,b])=>`<span>${a} <b>${b}</b></span>`).join('');
+  requestAnimationFrame(dessineCiel);
+}
+requestAnimationFrame(dessineCiel);
+$('btnEnvol').onclick = ()=>{ sons.deverrouiller(); envol.demarrer(); garderEcranAllume(); };
+$('btnEnvolExport').onclick = exporter;
 
 /* ===================== L'Affrontement (combat) =====================
    Module pur src/combat.js, horloge 10 Hz partagée avec la Poursuite.
