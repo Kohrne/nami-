@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Nami · La Poursuite — scène de l'affût</title>
+<style>
+  :root{ color-scheme:dark; --nuit:#0a0f1a; --ecume:#EDE4D3; --ecume-2:#9db7c9; --teal:#2D6E8E; --ember:#E08A3C; }
+  html,body{margin:0;height:100%;background:var(--nuit);overflow:hidden;color:var(--ecume);
+    font:13px system-ui,-apple-system,'Segoe UI',sans-serif}
+  #stage{position:fixed;inset:0}
+  #panneau{position:fixed;top:10px;left:10px;z-index:10;width:270px;max-height:94vh;overflow:auto;
+    padding:10px 12px;border-radius:10px;background:rgba(9,15,26,.86);border:1px solid rgba(45,110,142,.5)}
+  #panneau.replie > :not(.tete){display:none}
+  .tete{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .tete b{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--ember)}
+  button{font:600 12px system-ui,sans-serif;color:var(--ecume);background:#213A5C;border:1px solid #2C4565;
+    border-radius:7px;padding:7px 10px;cursor:pointer}
+  button.principal{background:var(--teal);border-color:var(--teal)}
+  button:disabled{opacity:.4}
+  .ligne{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:8px 0}
+  label{color:var(--ecume-2);font-size:12px;display:inline-flex;gap:6px;align-items:center}
+  select,input[type=file]{font:12px ui-monospace,monospace;color:var(--ecume);background:#18293F;border:1px solid #2C4565;border-radius:6px;padding:4px;max-width:100%}
+  #debug,#chargement,#journal{font:11px/1.5 ui-monospace,monospace;color:var(--ecume-2);white-space:pre-wrap}
+  #journal{max-height:120px;overflow:auto}
+  .err{color:var(--ember)}
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<div id="panneau">
+  <div class="tete"><b>波 Nami · affût</b><button id="replier">–</button></div>
+  <div class="ligne">
+    <button class="principal" id="btnPartie">▶ Démarrer</button>
+    <button id="btnRetry" disabled>↻ Retry</button>
+    <label><input type="checkbox" id="sonsActifs" checked> sons</label>
+  </div>
+  <div class="ligne">
+    <button id="btnRameur">Connecter le rameur</button>
+    <button id="btnSim">Simulateur</button>
+  </div>
+  <div class="ligne">
+    <input type="file" id="fichier" accept=".json">
+    <label>×<select id="vitesse"><option>1</option><option>2</option><option selected>4</option><option>8</option></select></label>
+    <button id="btnReplay" disabled>▶ Replay</button>
+  </div>
+  <div class="ligne" id="sim" style="display:none">
+    <label>split <input type="range" id="simSplit" min="95" max="200" value="150"></label>
+    <label>spm <input type="range" id="simSpm" min="16" max="32" value="24"></label>
+  </div>
+  <div id="debug"></div>
+  <details><summary>Chargement</summary><div id="chargement"></div></details>
+  <div id="journal"></div>
+</div>
+
+<!-- PixiJS épinglé 8.23.0, servi depuis le dépôt (pas de CDN flottant) -->
+<script src="vendor/pixi-8.23.0.min.js"></script>
+<script type="module">
+import { creerMoteur, PRM } from './src/moteur.js';
+import { creerMixeur } from './src/sons.js';
+import { connecterRameur, rejouer, simuler } from './src/sources.js';
+import { chargerTextures, creerScene } from './src/scene.js';
+
+const $ = id => document.getElementById(id);
+const fmtSplit = s => s==null ? '—' : `${Math.floor(s/60)}:${String(Math.round(s%60)).padStart(2,'0')}`;
+// Les erreurs de diagnostic s'affichent dans l'interface, pas seulement dans la console.
+function journal(msg, cls=''){ $('journal').insertAdjacentHTML('afterbegin', `<div class="${cls}">${msg}</div>`); }
+addEventListener('error', e => journal('Erreur : '+e.message, 'err'));
+addEventListener('unhandledrejection', e => journal('Erreur : '+(e.reason?.message||e.reason), 'err'));
+
+let scene = null;
+const sons = creerMixeur();
+const moteur = creerMoteur({ onEvenement: e => {
+  sons.surEvenement(e);
+  if (e.type === 'coup') { scene?.coup(); return; }
+  const m = { calibration:`VR ${fmtSplit(e.vr)}/500 m (${e.coups} coups)`, segment:e.nom, telegraphie:'le kraken se cabre',
+    derniereChance:'dernière chance', repit:'répit', echec:'échec', victoire:'programme complété', coda:'coda',
+    capture:`capture · score ${Math.round(e.score)}`, annule:'run annulée' }[e.type];
+  if (m) journal(m, e.type==='echec'||e.type==='annule'?'err':'');
+}});
+
+/* Horloge du jeu : pas fixe 10 Hz, accélérée pendant un replay ×N. */
+let replay = null, sim = null, reste = 0, derniere = performance.now();
+const facteur = () => replay ? +$('vitesse').value : 1;
+setInterval(() => {
+  const m = performance.now(); reste += Math.min(1, (m-derniere)/1000) * facteur(); derniere = m;
+  while (reste >= 1/PRM.tickHz){ moteur.tick(1/PRM.tickHz); reste -= 1/PRM.tickHz; }
+}, 1000/PRM.tickHz);
+
+/* ---------- PixiJS ---------- */
+const app = new PIXI.Application();
+await app.init({ background:'#0a0f1a', resizeTo:window, antialias:true });
+$('stage').appendChild(app.canvas);
+const charge = [];
+const tex = await chargerTextures('', (u, ok) => { charge.push((ok?'✓ ':'✗ ')+u); $('chargement').textContent = charge.join('\n'); });
+scene = creerScene(app, tex, { phaseCoeur: sons.phaseCoeur });
+$('chargement').textContent = charge.join('\n') + '\n' + scene.rapport.join('\n');
+let fpsN = 0, fpsT = 0, fps = 0;
+app.ticker.add(tk => {
+  const j = moteur.etat();
+  sons.suivre(j);
+  scene.maj(j, tk.deltaMS/1000);
+  fpsN++; fpsT += tk.deltaMS; if (fpsT >= 500){ fps = Math.round(fpsN*1000/fpsT); fpsN = 0; fpsT = 0; }
+  $('btnRetry').disabled = !((j.phase==='echec'||j.phase==='capture') && j.vr!=null);
+  $('debug').textContent = `${j.phase}${j.segment?' · '+j.segment.nom:''} · ${fps} fps\n`
+    + `écart ${j.ecart==null?'—':j.ecart.toFixed(1)+' m'} · v ${j.vitesse.toFixed(2)} m/s · VR ${fmtSplit(j.vr)}`;
+});
+
+/* ---------- commandes ---------- */
+const trame = f => moteur.trame(f);
+$('btnPartie').onclick = () => { sons.deverrouiller(); moteur.demarrer(); navigator.wakeLock?.request('screen').catch(()=>{}); };
+$('btnRetry').onclick = () => { sons.deverrouiller(); moteur.retry(); };
+$('sonsActifs').onchange = e => sons.activer(e.target.checked);
+$('replier').onclick = () => $('panneau').classList.toggle('replie');
+document.addEventListener('pointerdown', () => sons.deverrouiller(), { once:true });
+$('btnRameur').onclick = async () => { if (await connecterRameur({ onTrame:trame, journal })) $('btnRameur').disabled = true; };
+let session = null;
+$('fichier').onchange = async e => {
+  try { session = JSON.parse(await e.target.files[0].text()); $('btnReplay').disabled = false;
+        journal(`session : ${session.events.filter(x=>x.src==='ftms').length} trames`); }
+  catch (err) { journal('JSON illisible : '+err.message, 'err'); }
+};
+$('btnReplay').onclick = () => {
+  if (replay){ replay.arreter(); replay = null; $('btnReplay').textContent = '▶ Replay'; return; }
+  moteur.oublierCompteur();
+  replay = rejouer(session, { onTrame:trame, vitesse:facteur, onFin:() => { replay = null; $('btnReplay').textContent = '▶ Replay'; } });
+  $('btnReplay').textContent = '⏹ Stop';
+};
+$('btnSim').onclick = () => {
+  if (sim){ sim.arreter(); sim = null; $('sim').style.display = 'none'; return; }
+  moteur.oublierCompteur(); $('sim').style.display = 'flex';
+  sim = simuler({ onTrame:trame, reglages:() => ({ split:+$('simSplit').value, spm:+$('simSpm').value, bruit:3 }) });
+};
+if (!navigator.bluetooth){ $('btnRameur').disabled = true; journal('Web Bluetooth absent : replay et simulateur seulement (Bluefy sur iPad, Chrome ailleurs).', 'err'); }
+</script>
+</body>
+</html>
