@@ -12,6 +12,9 @@ Ce dépôt est la référence pour le code et les paramètres. La conception (`N
 | `src/ftms.js` | Décodeur / encodeur FTMS Rower Data et Heart Rate, purs. |
 | `src/moteur.js` | Moteur de la Poursuite v0 : objet `PRM`, programme HIIT, machine à états `attente → échauffement → rounds ⇄ dernière chance → coda → capture`, branches `échec` et `annule`, `retry`. Module pur, sans DOM ni horloge système. |
 | `src/sons.js` | Maquettes sonores des 8 sons du §9 en synthèse Web Audio (la nappe est différée), mixeur branché sur les événements du moteur : tick à chaque coup, cœur piloté par la proximité (tempo) et la tendance (filtre), en phase avec le pouls de l'œil. |
+| `scene.html`, `src/scene.js` | Scène de l'affût en PixiJS 8.23.0 (épinglé dans `vendor/`) : couches de parallaxe, rig du kraken (souffle, bras en `MeshPlane` 6 × 16, pouls de l'œil, frémissement de l'écume), barque, voile ember et HUD, pilotés par le moteur. |
+| `src/sources.js` | Sources de trames : Web Bluetooth, replay, simulateur (interface unique `onTrame`). |
+| `assets/img/` | Images aux noms du manifeste. |
 | `src/harnais.js` | Replay d'une session dans le moteur en temps virtuel (10 Hz) et sessions synthétiques. |
 | `tests/` | Tests de non-régression sur la session de référence du 12/06/2026 (`node --test`). |
 
@@ -30,4 +33,4 @@ Le replay accéléré accélère aussi l'horloge du jeu.
 
 ## Version autonome (sans serveur)
 
-`npm run autonome` produit `dist/nami.html`, la console en un seul fichier (modules inlinés). Elle s'ouvre directement dans Chrome ou Edge (double-clic) et peut être déposée telle quelle sur n'importe quel hébergement HTTPS pour Bluefy.
+`npm run autonome` produit `dist/nami.html` (console) et `dist/nami-scene.html` (scène, PixiJS et images embarqués), chacun en un seul fichier. Elle s'ouvre directement dans Chrome ou Edge (double-clic) et peut être déposée telle quelle sur n'importe quel hébergement HTTPS pour Bluefy.
